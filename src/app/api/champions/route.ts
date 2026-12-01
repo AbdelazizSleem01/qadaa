@@ -1,0 +1,80 @@
+import { NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/session';
+import { autoArchivePastWeeks } from '@/lib/leaderboard';
+import { WeekArchive } from '@/models/WeekArchive';
+import { getWeekRangeArabic } from '@/lib/week';
+import { roundPoints } from '@/lib/prayers';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  try {
+    const auth = await requireAuth();
+    if (auth.errorResponse) return auth.errorResponse;
+
+    await autoArchivePastWeeks();
+
+    const archives = await WeekArchive.find()
+      .sort({ weekKey: -1 })
+      .limit(52)
+      .lean();
+
+    const winsMap = new Map<
+      string,
+      { userId: string; name: string; wins: number; totalWinnerPoints: number }
+    >();
+
+    for (const arch of archives) {
+      if (!arch.winnerUserId) continue;
+      const uid = arch.winnerUserId.toString();
+      const existing = winsMap.get(uid);
+      if (existing) {
+        existing.wins += 1;
+        existing.totalWinnerPoints = roundPoints(
+          existing.totalWinnerPoints + arch.winnerPoints
+        );
+      } else {
+        winsMap.set(uid, {
+          userId: uid,
+          name: arch.winnerName,
+          wins: 1,
+          totalWinnerPoints: roundPoints(arch.winnerPoints),
+        });
+      }
+    }
+
+    const hallOfFame = Array.from(winsMap.values()).sort((a, b) => {
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      return b.totalWinnerPoints - a.totalWinnerPoints;
+    });
+
+    return NextResponse.json({
+      hallOfFame,
+      archives: archives.map((a) => ({
+        id: a._id.toString(),
+        weekKey: a.weekKey,
+        weekRange: getWeekRangeArabic(a.weekKey),
+        winnerName: a.winnerName,
+        winnerPoints: roundPoints(a.winnerPoints),
+        winnerPrayersCount: a.winnerPrayersCount,
+        prizeNote: a.prizeNote,
+        finalizedAt: a.finalizedAt,
+        standings: a.standings.map((s, idx) => ({
+          rank: idx + 1,
+          userId: s.userId.toString(),
+          name: s.name,
+          image: s.image,
+          points: roundPoints(s.points),
+          totalPrayers: s.totalPrayers,
+          breakdown: s.breakdown,
+        })),
+      })),
+    });
+  } catch (err) {
+    console.error('GET /api/champions error:', err);
+    return NextResponse.json(
+      { error: 'تعذر تحميل سجل الأبطال' },
+      { status: 500 }
+    );
+  }
+}

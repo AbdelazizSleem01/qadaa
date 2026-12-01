@@ -1,36 +1,108 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# قضاء (Qadaa) — متابعة قضاء الصلوات الفائتة 🌙
 
-## Getting Started
+تطبيق ويب و **PWA** جماعي هادئ مخصص لمجموعة من الأصدقاء لمتابعة **قضاء الصلوات الفائتة** (وليس الصلوات اليومية الأساسية)، مع جدول ترتيب لايف، ونظام نقاط أسبوعي لتحفيز بعضكم على الاستمرار والثبات.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## 💡 فكرة التطبيق وطريقة عمله
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- عندما يصلي الشخص صلاة فائتة كان قد فاته وقتها في السابق، يفتح التطبيق ويسجل الصلاة التي قضاها بضغطة واحدة.
+- يتم احتساب النقاط تلقائياً حسب عدد الركعات (**نصف نقطة لكل ركعة**):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| الصلاة الفائتة | عدد الركعات | النقاط |
+| --- | :---: | :---: |
+| **الفجر** | 2 | **1** |
+| **الظهر** | 4 | **2** |
+| **العصر** | 4 | **2** |
+| **المغرب** | 3 | **1.5** |
+| **العشاء** | 4 | **2** |
+| **يوم كامل (5 صلوات)** | 17 | **8.5** |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- يبدأ أسبوع المنافسة تلقائياً كل **سبت الساعة 12:00 منتصف الليل** وينتهي **الجمعة الساعة 11:59 مساءً** بتوقيت القاهرة (`Africa/Cairo`).
+- في نهاية كل أسبوع، يُحفظ الفائز تلقائياً في **قاعة الأبطال** وتبدأ جولة أسبوعية جديدة بالجائزة التي يتفق عليها الأصدقاء.
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## ✨ أبرز المميزات
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### 1. تسجيل سريع ومرن
+- تسجيل أي صلاة فائتة بضغطة واحدة، أو تسجيل **يوم كامل (5 صلوات)** دفعة واحدة.
+- إشعار فوري مخصص مع زر **تراجع (Undo)** وحذف فردي من سجل اليوم في حال الخطأ.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### 2. جدول ترتيب لايف وتفصيل دقيق
+- عرض الترتيب في تبويبين: **الأسبوع الحالي** و**الترتيب العام** مع تحديث لايف تلقائي.
+- إمكانية الضغط على اسم أي صديق لعرض تفصيل كل صلاة قضاها (كم فجر، ظهر، عصر، مغرب، عشاء) مع عداد أيام الاستمرارية (`Streak`).
+- أرشفة تلقائية للأسابيع المنتهية في صفحة **الأبطال**.
 
-## Deploy on Vercel
+### 3. خصوصية المجموعة وتسجيل دخول سهل
+- الانضمام محمي **بكود دعوة (Invite Code)** حتى يظل التطبيق خاصاً بمجموعتكم فقط.
+- دعم التسجيل والدخول عبر **Google** أو **البريد الإلكتروني وكلمة المرور** (مع زر إظهار/إخفاء كلمة المرور).
+- **جلسة دخول دائمة** تُبقي المستخدم مسجلاً ولا تخرجه إلا عند الضغط على تسجيل الخروج.
+- **أول عضو يسجل** يُعيَّن تلقائياً كـ **أدمن** للمجموعة.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### 4. لوحة تحكم الأدمن
+- تعديل اسم المجموعة، **كود الدعوة**، ووصف **جائزة الأسبوع الحالي**.
+- إدارة الأعضاء: ترقية عضو لأدمن أو إرجاعه لعضو، إيقاف/تفعيل أي حساب فوراً، وتغيير كلمة المرور لأي عضو.
+- مراجعة آخر التسجيلات وحذف أي سجل خاطئ.
+- إرسال إشعارات جماعية فورية لجميع الأعضاء أو إرسال تذكير آخر اليوم.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### 5. إشعارات ذكية (داخل التطبيق + موبايل Web Push)
+- إشعارات داخل التطبيق في قائمة الجرس مع إمكانية القراءة والحذف (فردياً أو مسح الكل) دون التأثير على باقي الأعضاء.
+- إشعارات موبايل خارجية (**Web Push Notifications**) تصل للجهاز حتى والتطبيق مغلق (أندرويد، كمبيوتر، وآيفون بعد التثبيت على الشاشة الرئيسية).
+- إشعار عند تجاوز صديق لك في الترتيب الأسبوعي، عند إعلان بطل الأسبوع، وعند الوصول لإنجازات (10، 25، 50، 100... صلاة).
+- **تذكير يومي آخر اليوم** يسأل الأعضاء قبل النوم: *"هل صليت حاجة من الصلوات الفائتة النهارده ونسيت تسجلها؟"*.
+
+### 6. ملف شخصي وهدف سري
+- إحصائيات تفصيلية لكل صلاة مقضية وعدد مرات الفوز بالأسبوع.
+- **هدف شخصي سري** (عدد أيام الفوائت التي تنوي قضاءها) يحسب نسبة إنجازك ولا يراه أحد غيرك.
+
+### 7. تصميم مريح وتطبيق موبايل (PWA)
+- واجهة عربية كاملة (`RTL`) بخط `Cairo` وأيقونات `react-icons`.
+- **ثيم نهاري وليلي** هادئ ومريح للعين مع تبديل فوري متزامن.
+- يدعم التثبيت على الموبايل والكمبيوتر كـ **PWA** عبر زر التثبيت داخل التطبيق.
+
+---
+
+## 🛠️ التقنيات المستخدمة
+
+- **Frontend & Backend:** Next.js 15 (App Router), React 19, TypeScript
+- **Styling:** Tailwind CSS v4, `next-themes`, `react-icons`
+- **Database:** MongoDB + Mongoose
+- **Authentication:** NextAuth.js v4 (Google OAuth + Credentials + bcryptjs)
+- **Notifications & PWA:** `web-push` (VAPID), Service Worker (`/sw.js`), Web App Manifest
+
+---
+
+## 🚀 التشغيل المحلي
+
+1. تثبيت الحزم:
+   ```bash
+   npm install
+   ```
+
+2. نسخ ملف البيئة [.env.example](file:///d:/Zalabya/.env.example) إلى `.env.local` وتعبئة القيم:
+   - `MONGODB_URI`: رابط قاعدة بيانات MongoDB Atlas.
+   - `NEXTAUTH_URL` و `NEXTAUTH_SECRET`: إعدادات الجلسة.
+   - `GOOGLE_CLIENT_ID` و `GOOGLE_CLIENT_SECRET`: بيانات Google OAuth (اختياري).
+   - `DEFAULT_INVITE_CODE`: كود الدعوة الافتراضي.
+   - `NEXT_PUBLIC_VAPID_PUBLIC_KEY` و `VAPID_PRIVATE_KEY` و `VAPID_SUBJECT`: مفاتيح إشعارات الموبايل (يمكن توليدها عبر `npx web-push generate-vapid-keys`).
+   - `CRON_SECRET`: مفتاح حماية مسار التذكير اليومي (`/api/cron/daily-reminder`).
+
+3. تشغيل بيئة التطوير:
+   ```bash
+   npm run dev
+   ```
+
+4. بناء نسخة الإنتاج:
+   ```bash
+   npm run build
+   npm start
+   ```
+
+---
+
+## ☁️ النشر على Vercel
+
+- أضف جميع متغيرات `.env.local` في إعدادات **Environment Variables** على Vercel مع تحديث `NEXTAUTH_URL` لرابط موقعك.
+- في **Google Cloud Console** أضف رابط موقعك في *Authorised JavaScript origins* و `https://your-domain.com/api/auth/callback/google` في *Authorised redirect URIs* ثم فعّل **Publish App**.
+- ملف [vercel.json](file:///d:/Zalabya/vercel.json) مهيأ لتشغيل التذكير اليومي تلقائياً كل يوم الساعة 11 مساءً بتوقيت القاهرة (`21:00 UTC`).

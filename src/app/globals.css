@@ -1,26 +1,96 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #FAF8F5;
+  --surface: #FFFFFF;
+  --surface-muted: #F3EFE7;
+  --border: #E6E0D4;
+  --text: #1B2926;
+  --text-muted: #5C6D68;
+  --primary: #1E6F5C;
+  --primary-hover: #17594A;
+  --primary-soft: rgba(30, 111, 92, 0.11);
+  --gold: #C89B3C;
+  --gold-soft: rgba(200, 155, 60, 0.14);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+.dark {
+  --bg: #0D1519;
+  --surface: #142026;
+  --surface-muted: #1A2930;
+  --border: #233640;
+  --text: #ECF3F1;
+  --text-muted: #93A8A2;
+  --primary: #2FA88B;
+  --primary-hover: #258E75;
+  --primary-soft: rgba(47, 168, 139, 0.14);
+  --gold: #DFB55B;
+  --gold-soft: rgba(223, 181, 91, 0.15);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-cairo), system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.spiritual-bg {
+  background-image: radial-gradient(
+      circle at 18% 12%,
+      var(--primary-soft) 0%,
+      transparent 42%
+    ),
+    radial-gradient(
+      circle at 85% 8%,
+      var(--gold-soft) 0%,
+      transparent 36%
+    );
+}
+
+@keyframes toast-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toast-shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-toast-in {
+  animation: toast-slide-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-toast-progress {
+  transform-origin: right center;
+  animation: toast-shrink linear forwards;
 }

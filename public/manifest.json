@@ -1,0 +1,20 @@
+{
+  "name": "قضاء — متابعة الصلوات الفائتة",
+  "short_name": "قضاء",
+  "description": "تطبيق جماعي هادئ لمتابعة قضاء الصلوات الفائتة مع ترتيب أسبوعي لايف",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#FAF8F5",
+  "theme_color": "#1E6F5C",
+  "icons": [
+    {
+      "src": "/icons/logo.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

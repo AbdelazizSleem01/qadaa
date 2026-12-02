@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { connectDB } from '@/lib/mongodb';
+import { checkRateLimit } from '@/lib/rateLimit';
 import { User } from '@/models/User';
 import { getOrCreateSettings } from '@/models/AppSettings';
 
@@ -12,6 +13,14 @@ export async function POST(req: Request) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'غير مصرح' }, { status: 401 });
+    }
+
+    const rate = checkRateLimit(`invite:${session.user.id}`, 10, 15 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'تم تجاوز عدد المحاولات المسموح بها، حاول بعد قليل' },
+        { status: 429 }
+      );
     }
 
     const body = await req.json();

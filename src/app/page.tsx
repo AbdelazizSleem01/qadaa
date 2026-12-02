@@ -22,7 +22,13 @@ export default async function HomePage() {
   }
 
   return (
-    <AppShell>
+    <AppShell
+      initialUser={{
+        name: session.user.name,
+        image: session.user.image,
+        role: session.user.role,
+      }}
+    >
       <DashboardClient
         userId={session.user.id}
         userName={session.user.name || 'صديقي'}

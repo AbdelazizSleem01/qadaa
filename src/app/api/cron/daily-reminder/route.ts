@@ -1,18 +1,29 @@
+import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { sendDailyQadaaReminder } from '@/lib/dailyReminder';
 
 export const dynamic = 'force-dynamic';
 
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 function isAuthorized(req: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) return true;
+  if (!secret) {
+    return process.env.NODE_ENV !== 'production';
+  }
 
   const authHeader = req.headers.get('authorization') || '';
-  if (authHeader === `Bearer ${secret}`) return true;
+  if (safeEqual(authHeader, `Bearer ${secret}`)) return true;
 
   const { searchParams } = new URL(req.url);
-  if (searchParams.get('secret') === secret) return true;
+  const querySecret = searchParams.get('secret') || '';
+  if (querySecret && safeEqual(querySecret, secret)) return true;
 
   return false;
 }

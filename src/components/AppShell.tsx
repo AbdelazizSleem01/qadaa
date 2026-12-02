@@ -25,6 +25,7 @@ import { usePwa } from './PwaRegister';
 import { useToast } from './NotificationProvider';
 import { PushToggleButton } from './PushToggleButton';
 import { cn, formatRelativeArabic } from '@/lib/utils';
+import { invalidateClientCachePrefix } from '@/lib/clientCache';
 
 interface NotificationItem {
   id: string;
@@ -35,9 +36,21 @@ interface NotificationItem {
   createdAt: string;
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+interface ShellUser {
+  name?: string | null;
+  image?: string | null;
+  role?: 'member' | 'admin';
+}
+
+export function AppShell({
+  children,
+  initialUser,
+}: {
+  children: React.ReactNode;
+  initialUser?: ShellUser;
+}) {
   const pathname = usePathname();
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const { canInstall, promptInstall } = usePwa();
   const toast = useToast();
 
@@ -46,7 +59,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const bellRef = useRef<HTMLDivElement>(null);
 
-  const isAdmin = session?.user?.role === 'admin';
+  const activeUser = session?.user ?? initialUser;
+  const isAdmin = activeUser?.role === 'admin';
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -166,8 +180,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/" className="flex shrink-0 items-center gap-2.5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/icons/logo.png"
+                src="/icons/logo-sm.png"
                 alt="شعار قضاء"
+                width={40}
+                height={40}
                 className="h-10 w-10 shrink-0 rounded-2xl border border-[var(--border)] object-cover shadow-sm"
               />
               <div className="flex items-center gap-1.5">
@@ -326,24 +342,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            {session?.user && (
+            {activeUser ? (
               <div className="hidden items-center gap-2 sm:flex">
                 <Link
                   href="/profile"
                   className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1 pr-1.5 pl-3 transition hover:border-[var(--primary)]"
                 >
                   <Avatar
-                    name={session.user.name || 'عضو'}
-                    image={session.user.image}
+                    name={activeUser.name || 'عضو'}
+                    image={activeUser.image}
                     size="sm"
                   />
                   <span className="max-w-24 truncate text-xs font-bold text-[var(--text)]">
-                    {session.user.name}
+                    {activeUser.name || 'عضو'}
                   </span>
                 </Link>
                 <button
                   type="button"
-                  onClick={() => signOut({ callbackUrl: '/login' })}
+                  onClick={() => {
+                    invalidateClientCachePrefix('');
+                    signOut({ callbackUrl: '/login' });
+                  }}
                   aria-label="تسجيل الخروج"
                   title="تسجيل الخروج"
                   className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] transition hover:border-rose-500/50 hover:text-rose-500"
@@ -351,7 +370,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <LuLogOut className="h-4 w-4" />
                 </button>
               </div>
-            )}
+            ) : status === 'loading' ? (
+              <div className="hidden items-center gap-2 sm:flex">
+                <div className="h-10 w-28 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]" />
+                <div className="h-9 w-9 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]" />
+              </div>
+            ) : null}
           </div>
         </div>
       </header>

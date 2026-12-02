@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { requireAuth } from '@/lib/session';
 import { PrayerLog } from '@/models/PrayerLog';
+import { invalidateServerCachePrefix } from '@/lib/serverCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,7 @@ export async function DELETE(
     }
 
     await PrayerLog.deleteOne({ _id: log._id });
+    invalidateServerCachePrefix('leaderboard:');
 
     return NextResponse.json({ ok: true });
   } catch (err) {

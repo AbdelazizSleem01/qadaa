@@ -138,12 +138,28 @@ export async function buildLeaderboard(
   }));
 }
 
+let lastArchiveCheckAt = 0;
+let lastArchiveWeekKey = '';
+const ARCHIVE_CHECK_TTL_MS = 5 * 60 * 1000;
+
 /**
  * Automatically finalize and archive any past weeks (weekKey < currentWeekKey)
  * that have PrayerLog entries and are not yet archived in WeekArchive.
  */
-export async function autoArchivePastWeeks(): Promise<void> {
+export async function autoArchivePastWeeks(force = false): Promise<void> {
   const currentWeekKey = getCurrentWeekKey();
+  const now = Date.now();
+  if (
+    !force &&
+    lastArchiveWeekKey === currentWeekKey &&
+    now - lastArchiveCheckAt < ARCHIVE_CHECK_TTL_MS
+  ) {
+    return;
+  }
+
+  lastArchiveWeekKey = currentWeekKey;
+  lastArchiveCheckAt = now;
+
   const distinctWeekKeys = await PrayerLog.distinct('weekKey', {
     weekKey: { $lt: currentWeekKey },
   });

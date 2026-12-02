@@ -15,6 +15,11 @@ import { Avatar } from './Avatar';
 import { useToast } from './NotificationProvider';
 import { PushToggleButton } from './PushToggleButton';
 import { formatPoints, PRAYERS, type PrayerBreakdown } from '@/lib/prayers';
+import {
+  invalidateClientCachePrefix,
+  readClientCache,
+  writeClientCache,
+} from '@/lib/clientCache';
 
 interface ProfileData {
   profile: {
@@ -43,16 +48,36 @@ export function ProfileClient() {
   const [name, setName] = useState('');
   const [goalDays, setGoalDays] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => {
+  const loadProfile = React.useCallback(() => {
+    setLoadError(false);
+    const cached = readClientCache<ProfileData>('profile:me', 5 * 60 * 1000);
+    if (cached) {
+      setData(cached);
+      setName(cached.profile.name);
+      setGoalDays(cached.profile.personalGoalDays || 0);
+    }
+
     fetch('/api/profile', { cache: 'no-store' })
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('profile_failed');
+        return r.json();
+      })
       .then((payload: ProfileData) => {
         setData(payload);
         setName(payload.profile.name);
         setGoalDays(payload.profile.personalGoalDays || 0);
+        writeClientCache('profile:me', payload);
+      })
+      .catch(() => {
+        if (!cached) setLoadError(true);
       });
   }, []);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,11 +106,30 @@ export function ProfileClient() {
             }
           : prev
       );
+      invalidateClientCachePrefix('profile:');
+      invalidateClientCachePrefix('leaderboard:');
       toast.success('تم الحفظ', 'تم تحديث ملفك وهدفك الشخصي بنجاح.');
     } finally {
       setSaving(false);
     }
   };
+
+  if (loadError) {
+    return (
+      <div className="rounded-3xl border border-rose-500/30 bg-[var(--surface)] p-6 text-center">
+        <p className="text-sm font-bold text-[var(--text)]">
+          تعذر تحميل بيانات الملف الشخصي
+        </p>
+        <button
+          type="button"
+          onClick={loadProfile}
+          className="mt-3 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--primary-hover)]"
+        >
+          إعادة المحاولة
+        </button>
+      </div>
+    );
+  }
 
   if (!data) {
     return (

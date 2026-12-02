@@ -50,7 +50,7 @@ const WeekArchiveSchema = new Schema<IWeekArchive>({
   },
   startDate: { type: Date, required: true },
   endDate: { type: Date, required: true },
-  winnerUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  winnerUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
   winnerName: { type: String, default: '' },
   winnerPoints: { type: Number, default: 0 },
   winnerPrayersCount: { type: Number, default: 0 },

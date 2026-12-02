@@ -63,8 +63,10 @@ export function LoginForm({ googleEnabled }: { googleEnabled: boolean }) {
         <div className="flex flex-col items-center text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/icons/logo.png"
+            src="/icons/logo-sm.png"
             alt="شعار قضاء"
+            width={64}
+            height={64}
             className="h-16 w-16 rounded-2xl border border-[var(--border)] object-cover shadow-md"
           />
           <h1 className="mt-4 text-2xl font-extrabold text-[var(--text)]">

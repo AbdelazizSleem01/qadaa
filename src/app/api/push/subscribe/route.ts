@@ -5,6 +5,27 @@ import { isWebPushConfigured } from '@/lib/push';
 
 export const dynamic = 'force-dynamic';
 
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  '.googleapis.com',
+  '.push.services.mozilla.com',
+  '.push.apple.com',
+  '.notify.windows.com',
+  '.onesignal.com',
+];
+
+function isTrustedPushEndpoint(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_PUSH_HOST_SUFFIXES.some(
+      (suffix) => host === suffix.slice(1) || host.endsWith(suffix)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function GET() {
   try {
     const auth = await requireAuth();
@@ -44,6 +65,13 @@ export async function POST(req: Request) {
     if (!endpoint || !p256dh || !authKey) {
       return NextResponse.json(
         { error: 'بيانات الاشتراك في الإشعارات غير مكتملة' },
+        { status: 400 }
+      );
+    }
+
+    if (!isTrustedPushEndpoint(endpoint)) {
+      return NextResponse.json(
+        { error: 'عنوان خدمة الإشعارات غير مدعوم' },
         { status: 400 }
       );
     }

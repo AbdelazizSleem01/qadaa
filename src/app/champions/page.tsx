@@ -13,7 +13,13 @@ export default async function ChampionsPage() {
   if (!session.user.inviteVerified) redirect('/join');
 
   return (
-    <AppShell>
+    <AppShell
+      initialUser={{
+        name: session.user.name,
+        image: session.user.image,
+        role: session.user.role,
+      }}
+    >
       <ChampionsClient />
     </AppShell>
   );

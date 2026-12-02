@@ -14,7 +14,13 @@ export default async function AdminPage() {
   if (session.user.role !== 'admin') redirect('/');
 
   return (
-    <AppShell>
+    <AppShell
+      initialUser={{
+        name: session.user.name,
+        image: session.user.image,
+        role: session.user.role,
+      }}
+    >
       <AdminClient currentUserId={session.user.id} />
     </AppShell>
   );

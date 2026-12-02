@@ -12,6 +12,7 @@ import { getCurrentWeekKey, getWeekRangeArabic } from '@/lib/week';
 import { roundPoints } from '@/lib/prayers';
 import { sendPushToUsers } from '@/lib/push';
 import { sendDailyQadaaReminder } from '@/lib/dailyReminder';
+import { invalidateServerCachePrefix } from '@/lib/serverCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET() {
       archives,
     ] = await Promise.all([
       getOrCreateSettings(),
-      User.find().sort({ createdAt: 1 }).lean(),
+      User.find().sort({ createdAt: 1 }).limit(200).lean(),
       PrayerLog.countDocuments(),
       PrayerLog.countDocuments({ weekKey: currentWeekKey }),
       PrayerLog.find()
@@ -130,6 +131,7 @@ export async function PATCH(req: Request) {
         settings.currentPrizeNote = body.currentPrizeNote.trim();
       }
       await settings.save();
+      invalidateServerCachePrefix('leaderboard:');
       return NextResponse.json({ ok: true, settings });
     }
 
@@ -167,6 +169,7 @@ export async function PATCH(req: Request) {
       }
 
       await member.save();
+      invalidateServerCachePrefix('leaderboard:');
       return NextResponse.json({ ok: true });
     }
 
@@ -199,6 +202,7 @@ export async function PATCH(req: Request) {
 
       member.passwordHash = await bcrypt.hash(newPassword, 10);
       await member.save();
+      invalidateServerCachePrefix('leaderboard:');
       return NextResponse.json({ ok: true });
     }
 
@@ -210,6 +214,7 @@ export async function PATCH(req: Request) {
       await WeekArchive.findByIdAndUpdate(archiveId, {
         prizeNote: typeof body.prizeNote === 'string' ? body.prizeNote.trim() : '',
       });
+      invalidateServerCachePrefix('champions:');
       return NextResponse.json({ ok: true });
     }
 
@@ -259,7 +264,7 @@ export async function POST(req: Request) {
     }
 
     if (action === 'archive_past_weeks') {
-      await autoArchivePastWeeks();
+      await autoArchivePastWeeks(true);
       return NextResponse.json({ ok: true });
     }
 

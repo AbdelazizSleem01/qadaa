@@ -4,13 +4,21 @@ import { autoArchivePastWeeks } from '@/lib/leaderboard';
 import { WeekArchive } from '@/models/WeekArchive';
 import { getWeekRangeArabic } from '@/lib/week';
 import { roundPoints } from '@/lib/prayers';
+import { getServerCache, setServerCache } from '@/lib/serverCache';
 
 export const dynamic = 'force-dynamic';
+
+const CHAMPIONS_TTL_MS = 5 * 60 * 1000;
 
 export async function GET() {
   try {
     const auth = await requireAuth();
     if (auth.errorResponse) return auth.errorResponse;
+
+    const cached = getServerCache<Record<string, unknown>>('champions:summary');
+    if (cached) {
+      return NextResponse.json(cached);
+    }
 
     await autoArchivePastWeeks();
 
@@ -48,7 +56,7 @@ export async function GET() {
       return b.totalWinnerPoints - a.totalWinnerPoints;
     });
 
-    return NextResponse.json({
+    const payload = {
       hallOfFame,
       archives: archives.map((a) => ({
         id: a._id.toString(),
@@ -69,7 +77,11 @@ export async function GET() {
           breakdown: s.breakdown,
         })),
       })),
-    });
+    };
+
+    setServerCache('champions:summary', payload, CHAMPIONS_TTL_MS);
+
+    return NextResponse.json(payload);
   } catch (err) {
     console.error('GET /api/champions error:', err);
     return NextResponse.json(

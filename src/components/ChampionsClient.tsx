@@ -10,6 +10,7 @@ import {
 } from 'react-icons/lu';
 import { formatPoints, PRAYERS, type PrayerBreakdown } from '@/lib/prayers';
 import { cn } from '@/lib/utils';
+import { readClientCache, writeClientCache } from '@/lib/clientCache';
 
 interface HallEntry {
   userId: string;
@@ -43,6 +44,20 @@ export function ChampionsClient() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const cached = readClientCache<{
+      hallOfFame: HallEntry[];
+      archives: ArchiveEntry[];
+    }>('champions:summary', 10 * 60 * 1000);
+
+    if (cached) {
+      setHallOfFame(cached.hallOfFame ?? []);
+      setArchives(cached.archives ?? []);
+      if (cached.archives?.[0]?.id) {
+        setExpandedWeek(cached.archives[0].id);
+      }
+      setLoading(false);
+    }
+
     fetch('/api/champions', { cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
@@ -51,6 +66,7 @@ export function ChampionsClient() {
         if (data.archives?.[0]?.id) {
           setExpandedWeek(data.archives[0].id);
         }
+        writeClientCache('champions:summary', data);
       })
       .finally(() => setLoading(false));
   }, []);

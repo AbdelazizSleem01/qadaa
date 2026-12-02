@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { requireAuth } from '@/lib/session';
 import { PrayerLog } from '@/models/PrayerLog';
 import { Notification } from '@/models/Notification';
 import {
-  emptyBreakdown,
   FULL_DAY_POINTS,
   isValidPrayerType,
   PRAYER_MAP,
@@ -18,6 +18,7 @@ import {
 } from '@/lib/week';
 import { buildLeaderboard } from '@/lib/leaderboard';
 import { sendPushToUsers } from '@/lib/push';
+import { invalidateServerCachePrefix } from '@/lib/serverCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,37 +34,64 @@ export async function GET() {
     const weekKey = getCurrentWeekKey(now);
     const todayKey = getCairoDayKey(now);
 
-    const [recentLogs, allUserLogs] = await Promise.all([
+    const [recentLogs, aggRows] = await Promise.all([
       PrayerLog.find({ userId: user._id })
         .sort({ createdAt: -1 })
         .limit(25)
         .lean(),
-      PrayerLog.find({ userId: user._id })
-        .select('prayerType points weekKey dayKey')
-        .lean(),
+      PrayerLog.aggregate<{
+        weekPoints: number;
+        weekPrayers: number;
+        todayPoints: number;
+        todayPrayers: number;
+        allPoints: number;
+        allPrayers: number;
+        fajr: number;
+        dhuhr: number;
+        asr: number;
+        maghrib: number;
+        isha: number;
+        dayKeys: string[];
+      }>([
+        { $match: { userId: user._id } },
+        {
+          $group: {
+            _id: null,
+            allPoints: { $sum: '$points' },
+            allPrayers: { $sum: 1 },
+            weekPoints: {
+              $sum: { $cond: [{ $eq: ['$weekKey', weekKey] }, '$points', 0] },
+            },
+            weekPrayers: {
+              $sum: { $cond: [{ $eq: ['$weekKey', weekKey] }, 1, 0] },
+            },
+            todayPoints: {
+              $sum: { $cond: [{ $eq: ['$dayKey', todayKey] }, '$points', 0] },
+            },
+            todayPrayers: {
+              $sum: { $cond: [{ $eq: ['$dayKey', todayKey] }, 1, 0] },
+            },
+            fajr: { $sum: { $cond: [{ $eq: ['$prayerType', 'fajr'] }, 1, 0] } },
+            dhuhr: { $sum: { $cond: [{ $eq: ['$prayerType', 'dhuhr'] }, 1, 0] } },
+            asr: { $sum: { $cond: [{ $eq: ['$prayerType', 'asr'] }, 1, 0] } },
+            maghrib: {
+              $sum: { $cond: [{ $eq: ['$prayerType', 'maghrib'] }, 1, 0] },
+            },
+            isha: { $sum: { $cond: [{ $eq: ['$prayerType', 'isha'] }, 1, 0] } },
+            dayKeys: { $addToSet: '$dayKey' },
+          },
+        },
+      ]),
     ]);
 
-    let weekPoints = 0;
-    let weekPrayers = 0;
-    let todayPoints = 0;
-    let todayPrayers = 0;
-    let allPoints = 0;
-    const breakdown = emptyBreakdown();
-    const dayKeys: string[] = [];
-
-    for (const log of allUserLogs) {
-      allPoints += log.points;
-      breakdown[log.prayerType as PrayerType] += 1;
-      dayKeys.push(log.dayKey);
-      if (log.weekKey === weekKey) {
-        weekPoints += log.points;
-        weekPrayers += 1;
-      }
-      if (log.dayKey === todayKey) {
-        todayPoints += log.points;
-        todayPrayers += 1;
-      }
-    }
+    const agg = aggRows[0];
+    const breakdown = {
+      fajr: agg?.fajr ?? 0,
+      dhuhr: agg?.dhuhr ?? 0,
+      asr: agg?.asr ?? 0,
+      maghrib: agg?.maghrib ?? 0,
+      isha: agg?.isha ?? 0,
+    };
 
     return NextResponse.json({
       recentLogs: recentLogs.map((l) => ({
@@ -75,14 +103,14 @@ export async function GET() {
         createdAt: l.createdAt,
       })),
       stats: {
-        weekPoints: roundPoints(weekPoints),
-        weekPrayers,
-        todayPoints: roundPoints(todayPoints),
-        todayPrayers,
-        allPoints: roundPoints(allPoints),
-        allPrayers: allUserLogs.length,
+        weekPoints: roundPoints(agg?.weekPoints ?? 0),
+        weekPrayers: agg?.weekPrayers ?? 0,
+        todayPoints: roundPoints(agg?.todayPoints ?? 0),
+        todayPrayers: agg?.todayPrayers ?? 0,
+        allPoints: roundPoints(agg?.allPoints ?? 0),
+        allPrayers: agg?.allPrayers ?? 0,
         breakdown,
-        streak: calculateStreak(dayKeys, now),
+        streak: calculateStreak(agg?.dayKeys ?? [], now),
         personalGoalDays: user.personalGoalDays || 0,
       },
     });
@@ -133,6 +161,7 @@ export async function POST(req: Request) {
     }));
 
     const inserted = await PrayerLog.insertMany(docs);
+    invalidateServerCachePrefix('leaderboard:');
     const addedPoints =
       mode === 'full_day'
         ? FULL_DAY_POINTS
@@ -221,7 +250,12 @@ export async function DELETE(req: Request) {
 
     const body = await req.json();
     const ids: string[] = Array.isArray(body?.ids)
-      ? body.ids.filter((id: unknown): id is string => typeof id === 'string')
+      ? body.ids
+          .filter(
+            (id: unknown): id is string =>
+              typeof id === 'string' && mongoose.Types.ObjectId.isValid(id)
+          )
+          .slice(0, 10)
       : [];
 
     if (!ids.length) {
@@ -234,6 +268,7 @@ export async function DELETE(req: Request) {
         : { _id: { $in: ids }, userId: user._id };
 
     const result = await PrayerLog.deleteMany(filter);
+    invalidateServerCachePrefix('leaderboard:');
 
     return NextResponse.json({
       ok: true,

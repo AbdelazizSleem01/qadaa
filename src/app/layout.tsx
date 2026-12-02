@@ -10,10 +10,20 @@ const cairo = Cairo({
   display: 'swap',
 });
 
+function getMetadataBase(): URL {
+  const raw = process.env.NEXTAUTH_URL?.trim();
+  if (raw) {
+    try {
+      return new URL(raw);
+    } catch {
+      // Fall back to default production URL if NEXTAUTH_URL is malformed
+    }
+  }
+  return new URL('https://qadaa-app.vercel.app');
+}
+
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXTAUTH_URL?.trim() || 'https://qadaa-app.vercel.app'
-  ),
+  metadataBase: getMetadataBase(),
   title: 'قضاء — متابعة الصلوات الفائتة',
   description:
     'تطبيق هادئ للشباب لمتابعة قضاء الصلوات الفائتة مع ترتيب أسبوعي لايف ونظام نقاط وتحفيز.',

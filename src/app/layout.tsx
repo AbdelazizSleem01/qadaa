@@ -11,6 +11,9 @@ const cairo = Cairo({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXTAUTH_URL?.trim() || 'https://qadaa-app.vercel.app'
+  ),
   title: 'قضاء — متابعة الصلوات الفائتة',
   description:
     'تطبيق هادئ للشباب لمتابعة قضاء الصلوات الفائتة مع ترتيب أسبوعي لايف ونظام نقاط وتحفيز.',
@@ -22,7 +25,31 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: '/icons/logo.png',
+    shortcut: '/icons/logo.png',
     apple: '/icons/logo.png',
+  },
+  openGraph: {
+    title: 'قضاء — متابعة الصلوات الفائتة',
+    description:
+      'تطبيق هادئ للشباب لمتابعة قضاء الصلوات الفائتة مع ترتيب أسبوعي لايف ونظام نقاط وتحفيز.',
+    type: 'website',
+    locale: 'ar_EG',
+    siteName: 'قضاء',
+    images: [
+      {
+        url: '/icons/logo.png',
+        width: 512,
+        height: 512,
+        alt: 'قضاء — متابعة الصلوات الفائتة',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary',
+    title: 'قضاء — متابعة الصلوات الفائتة',
+    description:
+      'تطبيق هادئ للشباب لمتابعة قضاء الصلوات الفائتة مع ترتيب أسبوعي لايف ونظام نقاط وتحفيز.',
+    images: ['/icons/logo.png'],
   },
 };
 

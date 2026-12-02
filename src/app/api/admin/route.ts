@@ -7,6 +7,7 @@ import { PrayerLog } from '@/models/PrayerLog';
 import { WeekArchive } from '@/models/WeekArchive';
 import { getOrCreateSettings } from '@/models/AppSettings';
 import { Notification } from '@/models/Notification';
+import { PushSubscription } from '@/models/PushSubscription';
 import { autoArchivePastWeeks, buildLeaderboard } from '@/lib/leaderboard';
 import { getCurrentWeekKey, getWeekRangeArabic } from '@/lib/week';
 import { roundPoints } from '@/lib/prayers';
@@ -73,6 +74,7 @@ export async function GET() {
           provider: u.provider,
           inviteVerified: u.inviteVerified,
           isActive: u.isActive,
+          hiddenFromLeaderboard: Boolean(u.hiddenFromLeaderboard),
           allPoints: st?.points ?? 0,
           allPrayers: st?.totalPrayers ?? 0,
           createdAt: u.createdAt,
@@ -166,6 +168,9 @@ export async function PATCH(req: Request) {
       }
       if (typeof body.inviteVerified === 'boolean') {
         member.inviteVerified = body.inviteVerified;
+      }
+      if (typeof body.hiddenFromLeaderboard === 'boolean') {
+        member.hiddenFromLeaderboard = body.hiddenFromLeaderboard;
       }
 
       await member.save();
@@ -278,6 +283,51 @@ export async function POST(req: Request) {
     console.error('POST /api/admin error:', err);
     return NextResponse.json(
       { error: 'تعذر تنفيذ الطلب' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    const auth = await requireAdmin();
+    if (auth.errorResponse) return auth.errorResponse;
+
+    const body = await req.json().catch(() => ({}));
+    const memberId = typeof body?.memberId === 'string' ? body.memberId : '';
+
+    if (!mongoose.Types.ObjectId.isValid(memberId)) {
+      return NextResponse.json(
+        { error: 'معرف العضو غير صالح' },
+        { status: 400 }
+      );
+    }
+
+    if (memberId === auth.user._id.toString()) {
+      return NextResponse.json(
+        { error: 'لا يمكنك حذف حسابك الشخصي' },
+        { status: 400 }
+      );
+    }
+
+    const member = await User.findById(memberId);
+    if (!member) {
+      return NextResponse.json({ error: 'العضو غير موجود' }, { status: 404 });
+    }
+
+    await Promise.all([
+      User.deleteOne({ _id: member._id }),
+      PrayerLog.deleteMany({ userId: member._id }),
+      PushSubscription.deleteMany({ userId: member._id }),
+      Notification.deleteMany({ userId: member._id }),
+    ]);
+
+    invalidateServerCachePrefix('leaderboard:');
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error('DELETE /api/admin error:', err);
+    return NextResponse.json(
+      { error: 'تعذر حذف الحساب' },
       { status: 500 }
     );
   }

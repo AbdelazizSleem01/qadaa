@@ -53,7 +53,11 @@ export async function buildLeaderboard(
   const matchStage = mode === 'week' ? { weekKey } : {};
 
   const [users, aggRows, streakRows] = await Promise.all([
-    User.find({ isActive: true, inviteVerified: true })
+    User.find({
+      isActive: true,
+      inviteVerified: true,
+      hiddenFromLeaderboard: { $ne: true },
+    })
       .select('_id name image role')
       .lean(),
     PrayerLog.aggregate<AggRow>([

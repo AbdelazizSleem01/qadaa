@@ -38,6 +38,7 @@ interface AdminPayload {
     provider: string;
     inviteVerified: boolean;
     isActive: boolean;
+    hiddenFromLeaderboard: boolean;
     allPoints: number;
     allPrayers: number;
   }[];
@@ -70,6 +71,12 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
   const [newPassword, setNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
+
+  const [deleteModalMember, setDeleteModalMember] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [deletingMember, setDeletingMember] = useState(false);
 
   const loadAdmin = useCallback(async () => {
     const res = await fetch('/api/admin', { cache: 'no-store' });
@@ -113,7 +120,12 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
 
   const updateMember = async (
     memberId: string,
-    patch: { role?: 'member' | 'admin'; isActive?: boolean; inviteVerified?: boolean }
+    patch: {
+      role?: 'member' | 'admin';
+      isActive?: boolean;
+      inviteVerified?: boolean;
+      hiddenFromLeaderboard?: boolean;
+    }
   ) => {
     const res = await fetch('/api/admin', {
       method: 'PATCH',
@@ -157,6 +169,31 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
       setShowNewPassword(false);
     } finally {
       setSavingPassword(false);
+    }
+  };
+
+  const handleDeleteMember = async () => {
+    if (!deleteModalMember || deletingMember) return;
+    setDeletingMember(true);
+    try {
+      const res = await fetch('/api/admin', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberId: deleteModalMember.id }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error('تعذر حذف الحساب', json.error || 'حاول مرة أخرى');
+        return;
+      }
+      toast.info(
+        'تم حذف الحساب',
+        `تم حذف حساب ${deleteModalMember.name} وجميع بياناته نهائياً.`
+      );
+      setDeleteModalMember(null);
+      await loadAdmin();
+    } finally {
+      setDeletingMember(false);
     }
   };
 
@@ -443,13 +480,18 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
                         موقوف
                       </span>
                     )}
+                    {m.hiddenFromLeaderboard && (
+                      <span className="rounded-full bg-slate-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--text-muted)]">
+                        مخفي من الترتيب
+                      </span>
+                    )}
                   </div>
                   <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                     {m.email} • {m.allPrayers} صلاة ({formatPoints(m.allPoints)} ن)
                   </p>
                 </div>
 
-                <div className="flex w-full items-center gap-1.5 sm:w-auto">
+                <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:flex-nowrap">
                   {!m.inviteVerified && (
                     <button
                       type="button"
@@ -459,6 +501,38 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
                       تأكيد الكود
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    title={
+                      m.hiddenFromLeaderboard
+                        ? 'إظهار في جدول الترتيب'
+                        : 'إخفاء من جدول الترتيب فقط'
+                    }
+                    onClick={() =>
+                      updateMember(m.id, {
+                        hiddenFromLeaderboard: !m.hiddenFromLeaderboard,
+                      })
+                    }
+                    className={cn(
+                      'inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1.5 text-[11px] font-bold sm:flex-none sm:px-2.5 sm:text-xs',
+                      m.hiddenFromLeaderboard
+                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 hover:bg-amber-500 hover:text-white'
+                        : 'border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text)] hover:border-[var(--primary)]'
+                    )}
+                  >
+                    {m.hiddenFromLeaderboard ? (
+                      <>
+                        <LuEye className="h-3.5 w-3.5 shrink-0" />
+                        <span>إظهار بالترتيب</span>
+                      </>
+                    ) : (
+                      <>
+                        <LuEyeOff className="h-3.5 w-3.5 shrink-0" />
+                        <span>إخفاء من الترتيب</span>
+                      </>
+                    )}
+                  </button>
 
                   <button
                     type="button"
@@ -496,11 +570,23 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
                         className={cn(
                           'inline-flex flex-1 items-center justify-center whitespace-nowrap rounded-lg border px-2 py-1.5 text-[11px] font-bold sm:flex-none sm:px-2.5 sm:text-xs',
                           m.isActive
-                            ? 'border-rose-500/30 text-rose-600 hover:bg-rose-500/10'
+                            ? 'border-amber-500/30 text-amber-600 hover:bg-amber-500/10'
                             : 'border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10'
                         )}
                       >
                         {m.isActive ? 'إيقاف' : 'تفعيل'}
+                      </button>
+
+                      <button
+                        type="button"
+                        title="حذف الحساب نهائياً"
+                        onClick={() =>
+                          setDeleteModalMember({ id: m.id, name: m.name })
+                        }
+                        className="inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-500 hover:text-white sm:flex-none sm:px-2.5 sm:text-xs"
+                      >
+                        <LuTrash2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>حذف</span>
                       </button>
                     </>
                   )}
@@ -619,6 +705,37 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Delete Member Confirmation Modal */}
+      {deleteModalMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl">
+            <h3 className="text-base font-extrabold text-rose-600 dark:text-rose-400">
+              حذف الحساب نهائياً — {deleteModalMember.name}
+            </h3>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
+              هل أنت متأكد؟ سيتم حذف حساب هذا العضو نهائياً مع جميع صلواته المسجلة وإشعاراته، ولا يمكن التراجع عن هذا الإجراء.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteModalMember(null)}
+                className="rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-bold text-[var(--text-muted)] hover:bg-[var(--surface-muted)]"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={deletingMember}
+                onClick={handleDeleteMember}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {deletingMember ? 'جاري الحذف...' : 'تأكيد الحذف النهائي'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -13,6 +13,7 @@ export interface IUser extends Document {
   provider: AuthProviderType;
   inviteVerified: boolean;
   isActive: boolean;
+  hiddenFromLeaderboard: boolean;
   personalGoalDays: number;
   createdAt: Date;
   updatedAt: Date;
@@ -57,6 +58,10 @@ const UserSchema = new Schema<IUser>(
     isActive: {
       type: Boolean,
       default: true,
+    },
+    hiddenFromLeaderboard: {
+      type: Boolean,
+      default: false,
     },
     personalGoalDays: {
       type: Number,

@@ -137,6 +137,8 @@ export const authOptions: NextAuthOptions = {
             token.role = dbUser.role;
             token.inviteVerified = dbUser.inviteVerified;
             token.isActive = dbUser.isActive;
+          } else {
+            token.isActive = false;
           }
         } catch {
           // Keep existing token claims if transient DB check fails

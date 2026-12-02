@@ -170,18 +170,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 alt="شعار قضاء"
                 className="h-10 w-10 shrink-0 rounded-2xl border border-[var(--border)] object-cover shadow-sm"
               />
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-base font-extrabold tracking-tight text-[var(--text)]">
-                    قضاء
-                  </span>
-                  <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--primary)]">
-                    الفوائت
-                  </span>
-                </div>
-                <p className="hidden whitespace-nowrap text-[11px] text-[var(--text-muted)] xl:block">
-                  متابعة قضاء الصلوات الفائتة بين الصحاب
-                </p>
+              <div className="flex items-center gap-1.5">
+                <span className="text-base font-extrabold tracking-tight text-[var(--text)]">
+                  قضاء
+                </span>
+                <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--primary)]">
+                  الفوائت
+                </span>
               </div>
             </Link>
 
@@ -195,7 +190,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     key={item.href}
                     href={item.href}
                     className={cn(
-                      'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition',
+                      'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-sm font-semibold transition',
                       active
                         ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
                         : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'
@@ -214,11 +209,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={handleInstall}
+                title="تثبيت التطبيق"
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--primary)] px-3 text-xs font-bold text-white shadow-sm transition hover:bg-[var(--primary-hover)]"
               >
                 <LuDownload className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden lg:inline">تثبيت التطبيق</span>
-                <span className="lg:hidden">تثبيت</span>
+                <span>تثبيت</span>
               </button>
             )}
 

@@ -6,6 +6,7 @@ import {
 } from '@/lib/leaderboard';
 import { WeekArchive } from '@/models/WeekArchive';
 import { MonthArchive } from '@/models/MonthArchive';
+import { User } from '@/models/User';
 import { getMonthArabicLabel, getWeekRangeArabic } from '@/lib/week';
 import { roundPoints } from '@/lib/prayers';
 import { getServerCache, setServerCache } from '@/lib/serverCache';
@@ -19,7 +20,7 @@ export async function GET() {
     const auth = await requireAuth();
     if (auth.errorResponse) return auth.errorResponse;
 
-    const cached = getServerCache<Record<string, unknown>>('champions:summary');
+    const cached = getServerCache<Record<string, unknown>>('champions:summary:v2');
     if (cached) {
       return NextResponse.json(cached);
     }
@@ -55,10 +56,25 @@ export async function GET() {
       }
     }
 
-    const hallOfFame = Array.from(winsMap.values()).sort((a, b) => {
-      if (b.wins !== a.wins) return b.wins - a.wins;
-      return b.totalWinnerPoints - a.totalWinnerPoints;
-    });
+    const winnerIds = Array.from(winsMap.keys());
+    const winnerUsers = winnerIds.length
+      ? await User.find({ _id: { $in: winnerIds } })
+          .select('_id image')
+          .lean()
+      : [];
+    const imageById = new Map(
+      winnerUsers.map((u) => [u._id.toString(), u.image])
+    );
+
+    const hallOfFame = Array.from(winsMap.values())
+      .map((entry) => ({
+        ...entry,
+        image: imageById.get(entry.userId),
+      }))
+      .sort((a, b) => {
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        return b.totalWinnerPoints - a.totalWinnerPoints;
+      });
 
     const mappedMonthArchives = monthArchives.map((m) => ({
       id: m._id.toString(),
@@ -96,7 +112,7 @@ export async function GET() {
       })),
     };
 
-    setServerCache('champions:summary', payload, CHAMPIONS_TTL_MS);
+    setServerCache('champions:summary:v2', payload, CHAMPIONS_TTL_MS);
 
     return NextResponse.json(payload);
   } catch (err) {

@@ -284,6 +284,63 @@ function serializeEditorDom(root: HTMLElement): string {
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function inlineMarkdownToHtml(text: string): string {
+  return escapeHtml(text).replace(
+    /\*\*([^*]+)\*\*/g,
+    '<strong>$1</strong>'
+  );
+}
+
+function markdownToEditorHtml(markdown: string): string {
+  const lines = markdown.split('\n');
+  const html: string[] = [];
+  let inList = false;
+
+  const closeList = () => {
+    if (inList) {
+      html.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) {
+      closeList();
+      html.push('<p><br></p>');
+      continue;
+    }
+    if (line.startsWith('- ')) {
+      if (!inList) {
+        html.push('<ul>');
+        inList = true;
+      }
+      html.push(`<li>${inlineMarkdownToHtml(line.slice(2)) || '<br>'}</li>`);
+      continue;
+    }
+    closeList();
+    if (line.startsWith('# ')) {
+      html.push(`<h3>${inlineMarkdownToHtml(line.slice(2)) || '<br>'}</h3>`);
+    } else if (line.startsWith('> ')) {
+      html.push(
+        `<blockquote>${inlineMarkdownToHtml(line.slice(2)) || '<br>'}</blockquote>`
+      );
+    } else {
+      html.push(`<p>${inlineMarkdownToHtml(line)}</p>`);
+    }
+  }
+  closeList();
+  return html.join('');
+}
+
 function renderInlineBold(text: string): React.ReactNode {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) => {
@@ -345,6 +402,232 @@ const FormattedPostContent = React.memo(function FormattedPostContent({
   );
 });
 
+function RichPostEditor({
+  editorRef,
+  placeholder = 'اكتب تذكيراً، آية، دعاءً، أو رسالة تحفيز...',
+  initialHtml,
+  onCharCountChange,
+}: {
+  editorRef: React.RefObject<HTMLDivElement | null>;
+  placeholder?: string;
+  initialHtml?: string;
+  onCharCountChange: (count: number) => void;
+}) {
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const emojiBoxRef = useRef<HTMLDivElement>(null);
+
+  const syncCount = useCallback(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    onCharCountChange((editor.innerText || '').trim().length);
+  }, [editorRef, onCharCountChange]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || initialHtml === undefined) return;
+    editor.innerHTML = initialHtml;
+    syncCount();
+  }, [editorRef, initialHtml, syncCount]);
+
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        emojiBoxRef.current &&
+        !emojiBoxRef.current.contains(e.target as Node)
+      ) {
+        setEmojiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [emojiOpen]);
+
+  const applyFormat = (
+    type: 'heading' | 'bold' | 'quote' | 'list' | 'normal'
+  ) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+
+    if (type === 'bold') {
+      document.execCommand('bold', false);
+    } else if (type === 'heading') {
+      document.execCommand('formatBlock', false, '<h3>');
+    } else if (type === 'quote') {
+      document.execCommand('formatBlock', false, '<blockquote>');
+    } else if (type === 'list') {
+      document.execCommand('insertUnorderedList', false);
+    } else {
+      if (document.queryCommandState('insertUnorderedList')) {
+        document.execCommand('insertUnorderedList', false);
+      }
+      document.execCommand('formatBlock', false, '<p>');
+      if (document.queryCommandState('bold')) {
+        document.execCommand('bold', false);
+      }
+      document.execCommand('removeFormat', false);
+
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) {
+        const anchor = sel.anchorNode;
+        const baseEl =
+          anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
+        const block = baseEl?.closest('h1, h2, h3, blockquote');
+        if (block && editor.contains(block)) {
+          const p = document.createElement('p');
+          while (block.firstChild) {
+            p.appendChild(block.firstChild);
+          }
+          if (!p.childNodes.length) {
+            p.appendChild(document.createElement('br'));
+          }
+          block.replaceWith(p);
+          const range = document.createRange();
+          range.selectNodeContents(p);
+          range.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      }
+    }
+
+    syncCount();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    const editor = editorRef.current;
+    const sel = window.getSelection();
+    if (!editor || !sel || sel.rangeCount === 0) return;
+
+    const anchor = sel.anchorNode;
+    const baseEl =
+      anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
+    const li = baseEl?.closest('li');
+    const list = li?.closest('ul, ol');
+    if (li && list && editor.contains(list)) {
+      const isEmpty = (li.textContent || '').trim() === '';
+      // If user clicked "نقطة" and pressed Enter on the first empty bullet, keep it and add a new bullet
+      if (isEmpty && list.children.length === 1) {
+        e.preventDefault();
+        const nextLi = document.createElement('li');
+        nextLi.appendChild(document.createElement('br'));
+        list.appendChild(nextLi);
+        const range = document.createRange();
+        range.setStart(nextLi, 0);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    }
+  };
+
+  const insertEmoji = (emoji: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+    document.execCommand('insertText', false, emoji);
+    syncCount();
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-5 gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/50 p-1 sm:inline-flex sm:gap-1">
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => applyFormat('heading')}
+          title="عنوان كبير"
+          className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text)] transition hover:bg-[var(--surface)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
+        >
+          <LuHeading className="h-3 w-3 shrink-0 text-[var(--primary)] sm:h-3.5 sm:w-3.5" />
+          <span>عنوان</span>
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => applyFormat('bold')}
+          title="خط عريض"
+          className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text)] transition hover:bg-[var(--surface)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
+        >
+          <LuBold className="h-3 w-3 shrink-0 text-[var(--primary)] sm:h-3.5 sm:w-3.5" />
+          <span>عريض</span>
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => applyFormat('quote')}
+          title="اقتباس أو آية"
+          className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text)] transition hover:bg-[var(--surface)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
+        >
+          <LuQuote className="h-3 w-3 shrink-0 text-[var(--gold)] sm:h-3.5 sm:w-3.5" />
+          <span>اقتباس</span>
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => applyFormat('list')}
+          title="نقطة قائمة"
+          className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text)] transition hover:bg-[var(--surface)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
+        >
+          <LuList className="h-3 w-3 shrink-0 text-[var(--primary)] sm:h-3.5 sm:w-3.5" />
+          <span>نقطة</span>
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => applyFormat('normal')}
+          title="نص عادي"
+          className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text-muted)] transition hover:bg-[var(--surface)] hover:text-[var(--text)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
+        >
+          <LuRemoveFormatting className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+          <span>عادي</span>
+        </button>
+      </div>
+
+      <div className="relative" ref={emojiBoxRef}>
+        <div
+          ref={editorRef}
+          contentEditable
+          suppressContentEditableWarning
+          dir="rtl"
+          role="textbox"
+          aria-multiline="true"
+          data-placeholder={placeholder}
+          onInput={syncCount}
+          onKeyDown={handleKeyDown}
+          onPaste={(e) => {
+            e.preventDefault();
+            const plain = e.clipboardData.getData('text/plain');
+            document.execCommand('insertText', false, plain);
+            syncCount();
+          }}
+          className="min-h-24 max-h-56 w-full overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/40 p-3 pb-10 pl-11 text-sm leading-relaxed text-[var(--text)] outline-none transition empty:before:pointer-events-none empty:before:text-[var(--text-muted)] empty:before:content-[attr(data-placeholder)] focus:border-[var(--primary)] focus:bg-[var(--surface)] [&_b]:font-extrabold [&_blockquote]:my-1 [&_blockquote]:rounded-xl [&_blockquote]:border-r-2 [&_blockquote]:border-[var(--gold)] [&_blockquote]:bg-[var(--gold-soft)]/50 [&_blockquote]:px-3 [&_blockquote]:py-1.5 [&_blockquote]:font-semibold [&_h3]:my-1 [&_h3]:text-base [&_h3]:font-extrabold [&_h3]:text-[var(--primary)] [&_li]:my-0.5 [&_strong]:font-extrabold [&_ul]:list-disc [&_ul]:pr-5"
+        />
+
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setEmojiOpen((v) => !v)}
+          aria-label="إضافة إيموجي"
+          title="إضافة إيموجي"
+          className={cn(
+            'absolute bottom-2.5 left-2.5 flex h-8 w-8 items-center justify-center rounded-xl border transition',
+            emojiOpen
+              ? 'border-[var(--gold)] bg-[var(--gold-soft)] text-[var(--gold)]'
+              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:border-[var(--gold)] hover:text-[var(--gold)]'
+          )}
+        >
+          <LuSmile className="h-4 w-4" />
+        </button>
+
+        {emojiOpen && <EmojiPickerPopover onSelect={insertEmoji} />}
+      </div>
+    </div>
+  );
+}
+
 const COMMUNITY_CACHE_TTL_MS = 10 * 60 * 1000;
 const COMMUNITY_FRESH_MS = 25 * 1000;
 
@@ -370,7 +653,6 @@ export function CommunityClient({
 
   // Composer state
   const [composerOpen, setComposerOpen] = useState(false);
-  const [emojiOpen, setEmojiOpen] = useState(false);
   const [newCategory, setNewCategory] = useState<PostCategory>('reminder');
   const [charCount, setCharCount] = useState(0);
   const [publishing, setPublishing] = useState(false);
@@ -379,23 +661,10 @@ export function CommunityClient({
   // Edit post state
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState<PostCategory>('reminder');
-  const [editContent, setEditContent] = useState('');
+  const [editInitialHtml, setEditInitialHtml] = useState('');
+  const [editCharCount, setEditCharCount] = useState(0);
   const [savingEdit, setSavingEdit] = useState(false);
-  const emojiBoxRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!emojiOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (
-        emojiBoxRef.current &&
-        !emojiBoxRef.current.contains(e.target as Node)
-      ) {
-        setEmojiOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [emojiOpen]);
+  const editEditorRef = useRef<HTMLDivElement>(null);
 
   // Comments UI state
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
@@ -504,7 +773,6 @@ export function CommunityClient({
 
       if (editor) editor.innerHTML = '';
       setCharCount(0);
-      setEmojiOpen(false);
       setComposerOpen(false);
       toast.success('تم النشر', 'جزاك الله خيراً على التذكير الطيب.');
       invalidateClientCachePrefix('community:');
@@ -679,16 +947,19 @@ export function CommunityClient({
   const startEditPost = (post: PostItem) => {
     setEditingPostId(post.id);
     setEditCategory(post.category);
-    setEditContent(post.content);
+    setEditInitialHtml(markdownToEditorHtml(post.content));
+    setEditCharCount(post.content.trim().length);
   };
 
   const cancelEditPost = () => {
     setEditingPostId(null);
-    setEditContent('');
+    setEditInitialHtml('');
+    setEditCharCount(0);
   };
 
   const handleSaveEdit = async (postId: string) => {
-    const trimmed = editContent.trim();
+    const editor = editEditorRef.current;
+    const trimmed = editor ? serializeEditorDom(editor) : '';
     if (trimmed.length < 2 || trimmed.length > 1000 || savingEdit) return;
     setSavingEdit(true);
     try {
@@ -728,74 +999,6 @@ export function CommunityClient({
     setPosts((prev) => prev.filter((p) => p.id !== postId));
     invalidateClientCachePrefix('community:');
     toast.info('تم الحذف', 'تمت إزالة المنشور.');
-  };
-
-  const syncCharCount = () => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    const text = (editor.innerText || '').trim();
-    setCharCount(text.length);
-  };
-
-  const applyFormat = (
-    type: 'heading' | 'bold' | 'quote' | 'list' | 'normal'
-  ) => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    editor.focus();
-
-    if (type === 'bold') {
-      document.execCommand('bold', false);
-    } else if (type === 'heading') {
-      document.execCommand('formatBlock', false, '<h3>');
-    } else if (type === 'quote') {
-      document.execCommand('formatBlock', false, '<blockquote>');
-    } else if (type === 'list') {
-      document.execCommand('insertUnorderedList', false);
-    } else {
-      if (document.queryCommandState('insertUnorderedList')) {
-        document.execCommand('insertUnorderedList', false);
-      }
-      document.execCommand('formatBlock', false, '<p>');
-      if (document.queryCommandState('bold')) {
-        document.execCommand('bold', false);
-      }
-      document.execCommand('removeFormat', false);
-
-      // Ensure any remaining heading/blockquote around selection is unwrapped to <p>
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0) {
-        const anchor = sel.anchorNode;
-        const baseEl =
-          anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
-        const block = baseEl?.closest('h1, h2, h3, blockquote');
-        if (block && editor.contains(block)) {
-          const p = document.createElement('p');
-          while (block.firstChild) {
-            p.appendChild(block.firstChild);
-          }
-          if (!p.childNodes.length) {
-            p.appendChild(document.createElement('br'));
-          }
-          block.replaceWith(p);
-          const range = document.createRange();
-          range.selectNodeContents(p);
-          range.collapse(false);
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
-      }
-    }
-
-    syncCharCount();
-  };
-
-  const insertEmoji = (emoji: string) => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    editor.focus();
-    document.execCommand('insertText', false, emoji);
-    syncCharCount();
   };
 
   return (
@@ -867,97 +1070,10 @@ export function CommunityClient({
             })}
           </div>
 
-          {/* Mobile-friendly Visual WYSIWYG Formatting Toolbar */}
-          <div className="grid grid-cols-5 gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/50 p-1 sm:inline-flex sm:gap-1">
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyFormat('heading')}
-              title="عنوان كبير"
-              className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text)] transition hover:bg-[var(--surface)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
-            >
-              <LuHeading className="h-3 w-3 shrink-0 text-[var(--primary)] sm:h-3.5 sm:w-3.5" />
-              <span>عنوان</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyFormat('bold')}
-              title="خط عريض"
-              className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text)] transition hover:bg-[var(--surface)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
-            >
-              <LuBold className="h-3 w-3 shrink-0 text-[var(--primary)] sm:h-3.5 sm:w-3.5" />
-              <span>عريض</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyFormat('quote')}
-              title="اقتباس أو آية"
-              className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text)] transition hover:bg-[var(--surface)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
-            >
-              <LuQuote className="h-3 w-3 shrink-0 text-[var(--gold)] sm:h-3.5 sm:w-3.5" />
-              <span>اقتباس</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyFormat('list')}
-              title="نقطة قائمة"
-              className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text)] transition hover:bg-[var(--surface)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
-            >
-              <LuList className="h-3 w-3 shrink-0 text-[var(--primary)] sm:h-3.5 sm:w-3.5" />
-              <span>نقطة</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyFormat('normal')}
-              title="نص عادي"
-              className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-[10px] font-bold text-[var(--text-muted)] transition hover:bg-[var(--surface)] hover:text-[var(--text)] sm:gap-1 sm:px-2.5 sm:text-[11px]"
-            >
-              <LuRemoveFormatting className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
-              <span>عادي</span>
-            </button>
-          </div>
-
-          <div className="relative" ref={emojiBoxRef}>
-            <div
-              ref={editorRef}
-              contentEditable
-              suppressContentEditableWarning
-              dir="rtl"
-              role="textbox"
-              aria-multiline="true"
-              data-placeholder="اكتب تذكيراً، آية، دعاءً، أو رسالة تحفيز..."
-              onInput={syncCharCount}
-              onPaste={(e) => {
-                e.preventDefault();
-                const plain = e.clipboardData.getData('text/plain');
-                document.execCommand('insertText', false, plain);
-                syncCharCount();
-              }}
-              className="min-h-24 max-h-56 w-full overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/40 p-3 pb-10 pl-11 text-sm leading-relaxed text-[var(--text)] outline-none transition empty:before:pointer-events-none empty:before:text-[var(--text-muted)] empty:before:content-[attr(data-placeholder)] focus:border-[var(--primary)] focus:bg-[var(--surface)] [&_b]:font-extrabold [&_blockquote]:my-1 [&_blockquote]:rounded-xl [&_blockquote]:border-r-2 [&_blockquote]:border-[var(--gold)] [&_blockquote]:bg-[var(--gold-soft)]/50 [&_blockquote]:px-3 [&_blockquote]:py-1.5 [&_blockquote]:font-semibold [&_h3]:my-1 [&_h3]:text-base [&_h3]:font-extrabold [&_h3]:text-[var(--primary)] [&_li]:my-0.5 [&_strong]:font-extrabold [&_ul]:list-disc [&_ul]:pr-5"
-            />
-
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setEmojiOpen((v) => !v)}
-              aria-label="إضافة إيموجي"
-              title="إضافة إيموجي"
-              className={cn(
-                'absolute bottom-2.5 left-2.5 flex h-8 w-8 items-center justify-center rounded-xl border transition',
-                emojiOpen
-                  ? 'border-[var(--gold)] bg-[var(--gold-soft)] text-[var(--gold)]'
-                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:border-[var(--gold)] hover:text-[var(--gold)]'
-              )}
-            >
-              <LuSmile className="h-4 w-4" />
-            </button>
-
-            {emojiOpen && <EmojiPickerPopover onSelect={insertEmoji} />}
-          </div>
+          <RichPostEditor
+            editorRef={editorRef}
+            onCharCountChange={setCharCount}
+          />
 
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-[var(--text-muted)]">
@@ -1095,7 +1211,7 @@ export function CommunityClient({
                 {/* Post Content / Inline Edit */}
                 {editingPostId === post.id ? (
                   <div className="mt-3 space-y-2.5 rounded-2xl border border-[var(--primary)]/30 bg-[var(--surface-muted)]/45 p-3">
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                       {CATEGORIES.map((cat) => {
                         const Icon = cat.icon;
                         const active = editCategory === cat.id;
@@ -1105,7 +1221,7 @@ export function CommunityClient({
                             type="button"
                             onClick={() => setEditCategory(cat.id)}
                             className={cn(
-                              'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition',
+                              'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-bold transition',
                               active
                                 ? 'border-[var(--primary)] bg-[var(--primary)] text-white'
                                 : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)]'
@@ -1117,16 +1233,15 @@ export function CommunityClient({
                         );
                       })}
                     </div>
-                    <textarea
-                      value={editContent}
-                      onChange={(e) => setEditContent(e.target.value)}
-                      maxLength={1000}
-                      rows={4}
-                      className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
+                    <RichPostEditor
+                      key={editingPostId}
+                      editorRef={editEditorRef}
+                      initialHtml={editInitialHtml}
+                      onCharCountChange={setEditCharCount}
                     />
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] text-[var(--text-muted)]">
-                        {editContent.trim().length} / 1000
+                        {editCharCount} / 1000
                       </span>
                       <div className="flex items-center gap-2">
                         <button
@@ -1142,8 +1257,8 @@ export function CommunityClient({
                           onClick={() => handleSaveEdit(post.id)}
                           disabled={
                             savingEdit ||
-                            editContent.trim().length < 2 ||
-                            editContent.trim().length > 1000
+                            editCharCount < 2 ||
+                            editCharCount > 1000
                           }
                           className="rounded-xl bg-[var(--primary)] px-3.5 py-1.5 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50"
                         >

@@ -11,6 +11,7 @@ import {
 import { formatPoints, PRAYERS, type PrayerBreakdown } from '@/lib/prayers';
 import { cn } from '@/lib/utils';
 import { readClientCache, writeClientCache } from '@/lib/clientCache';
+import { Avatar } from './Avatar';
 
 interface MonthArchiveEntry {
   id: string;
@@ -26,6 +27,7 @@ interface MonthArchiveEntry {
 interface HallEntry {
   userId: string;
   name: string;
+  image?: string;
   wins: number;
   totalWinnerPoints: number;
 }
@@ -63,7 +65,7 @@ export function ChampionsClient() {
       monthArchives?: MonthArchiveEntry[];
       hallOfFame: HallEntry[];
       archives: ArchiveEntry[];
-    }>('champions:summary', 10 * 60 * 1000);
+    }>('champions:summary:v2', 10 * 60 * 1000);
 
     if (cached) {
       setCurrentMonthHolder(cached.currentMonthHolder ?? null);
@@ -86,35 +88,33 @@ export function ChampionsClient() {
         if (data.archives?.[0]?.id) {
           setExpandedWeek(data.archives[0].id);
         }
-        writeClientCache('champions:summary', data);
+        writeClientCache('champions:summary:v2', data);
       })
       .finally(() => setLoading(false));
   }, []);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Monthly Title Holder (لقب الفترة - بطل الشهر) */}
-      <section className="rounded-3xl border border-[var(--gold)]/40 bg-gradient-to-l from-[var(--gold-soft)] via-[var(--surface)] to-[var(--primary-soft)] p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--gold)] text-white shadow-sm">
-              <LuCrown className="h-6 w-6" />
+      <section className="rounded-2xl border border-[var(--gold)]/40 bg-gradient-to-l from-[var(--gold-soft)] via-[var(--surface)] to-[var(--primary-soft)] p-3.5 shadow-sm sm:rounded-3xl sm:p-5">
+        <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--gold)] text-white shadow-sm sm:h-12 sm:w-12 sm:rounded-2xl">
+            <LuCrown className="h-4.5 w-4.5 sm:h-6 sm:w-6" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <span className="inline-block rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--gold)]">
+              لقب الفترة الشهري
             </span>
-            <div>
-              <span className="rounded-full bg-[var(--gold-soft)] px-2.5 py-0.5 text-[10px] font-extrabold text-[var(--gold)]">
-                لقب الفترة الشهري
-              </span>
-              <h2 className="mt-1 text-lg font-extrabold text-[var(--text)]">
-                {currentMonthHolder
-                  ? `${currentMonthHolder.title}: ${currentMonthHolder.winnerName}`
-                  : 'بطل الشهر — يُحسم بنهاية الشهر'}
-              </h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                {currentMonthHolder
-                  ? `صاحب اللقب عن شهر ${currentMonthHolder.monthLabel} — قضى ${currentMonthHolder.winnerPrayersCount} صلاة (${formatPoints(currentMonthHolder.winnerPoints)} نقطة)`
-                  : 'يُمنح اللقب تلقائياً في نهاية كل شهر ميلادي لأكثر عضو قضى صلوات فائتة خلال الشهر.'}
-              </p>
-            </div>
+            <h2 className="mt-1 text-sm font-extrabold leading-snug text-[var(--text)] sm:text-lg">
+              {currentMonthHolder
+                ? `${currentMonthHolder.title}: ${currentMonthHolder.winnerName}`
+                : 'بطل الشهر — يُحسم بنهاية الشهر'}
+            </h2>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-muted)] sm:text-xs">
+              {currentMonthHolder
+                ? `صاحب اللقب عن شهر ${currentMonthHolder.monthLabel} — قضى ${currentMonthHolder.winnerPrayersCount} صلاة (${formatPoints(currentMonthHolder.winnerPoints)} نقطة)`
+                : 'يُمنح اللقب تلقائياً في نهاية كل شهر ميلادي لأكثر عضو قضى صلوات فائتة خلال الشهر.'}
+            </p>
           </div>
         </div>
 
@@ -138,16 +138,16 @@ export function ChampionsClient() {
       </section>
 
       {/* Hall of Fame */}
-      <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--gold-soft)] text-[var(--gold)]">
-            <LuTrophy className="h-5 w-5" />
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm sm:rounded-3xl sm:p-5">
+        <div className="flex items-start gap-2.5 sm:items-center">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--gold-soft)] text-[var(--gold)] sm:h-10 sm:w-10 sm:rounded-2xl">
+            <LuTrophy className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
           </span>
-          <div>
-            <h1 className="text-lg font-extrabold text-[var(--text)]">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-sm font-extrabold leading-snug text-[var(--text)] sm:text-lg">
               قاعة الأبطال (أكثر من فاز بالأسبوع)
             </h1>
-            <p className="text-xs text-[var(--text-muted)]">
+            <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-muted)] sm:text-xs">
               يُحفظ بطل كل أسبوع تلقائياً كل جمعة عند منتصف الليل.
             </p>
           </div>
@@ -178,16 +178,17 @@ export function ChampionsClient() {
                     : 'border-[var(--border)] bg-[var(--surface-muted)]/50'
                 )}
               >
-                <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--surface)] text-[var(--gold)] shadow-xs">
+                <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--surface)] text-[var(--gold)] shadow-xs sm:h-10 sm:w-10 sm:rounded-2xl">
                     {idx === 0 ? (
-                      <LuCrown className="h-5 w-5" />
+                      <LuCrown className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
                     ) : (
-                      <LuAward className="h-5 w-5" />
+                      <LuAward className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
                     )}
                   </span>
-                  <div>
-                    <p className="text-sm font-extrabold text-[var(--text)]">
+                  <Avatar name={entry.name} image={entry.image} size="md" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold text-[var(--text)]">
                       {entry.name}
                     </p>
                     <p className="text-[11px] text-[var(--text-muted)]">
@@ -210,8 +211,8 @@ export function ChampionsClient() {
       </section>
 
       {/* Weekly Archives */}
-      <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
-        <h2 className="text-base font-extrabold text-[var(--text)]">
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm sm:rounded-3xl sm:p-5">
+        <h2 className="text-sm font-extrabold text-[var(--text)] sm:text-base">
           أرشيف الأسابيع السابقة
         </h2>
 
@@ -220,7 +221,7 @@ export function ChampionsClient() {
             لا توجد أسابيع مؤرشفة حتى الآن.
           </p>
         ) : (
-          <div className="mt-4 space-y-3">
+          <div className="mt-3 space-y-3 sm:mt-4">
             {archives.map((arch) => {
               const open = expandedWeek === arch.id;
               return (
@@ -231,20 +232,22 @@ export function ChampionsClient() {
                   <button
                     type="button"
                     onClick={() => setExpandedWeek(open ? null : arch.id)}
-                    className="flex w-full flex-wrap items-center justify-between gap-3 bg-[var(--surface-muted)]/50 px-4 py-3.5 text-right transition hover:bg-[var(--surface-muted)]"
+                    className="flex w-full flex-wrap items-center justify-between gap-2.5 bg-[var(--surface-muted)]/50 px-3 py-3 text-right transition hover:bg-[var(--surface-muted)] sm:px-4 sm:py-3.5"
                   >
-                    <div>
-                      <p className="text-sm font-extrabold text-[var(--text)]">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-extrabold text-[var(--text)] sm:text-sm">
                         {arch.weekRange}
                       </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--text-muted)] sm:text-xs">
                         <span className="inline-flex items-center gap-1 font-bold text-[var(--gold)]">
-                          <LuCrown className="h-3.5 w-3.5" />
-                          البطل: {arch.winnerName}
+                          <LuCrown className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+                          <span>البطل: {arch.winnerName}</span>
                         </span>
                         <span>•</span>
-                        <span>
-                          {formatPoints(arch.winnerPoints)} نقطة (
+                        <span className="whitespace-nowrap">
+                          {formatPoints(arch.winnerPoints)}{' '}
+                          <span className="sm:hidden">ن</span>
+                          <span className="hidden sm:inline">نقطة</span> (
                           {arch.winnerPrayersCount} صلاة)
                         </span>
                       </div>
@@ -271,31 +274,43 @@ export function ChampionsClient() {
                       {arch.standings.map((s) => (
                         <div
                           key={s.userId}
-                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                          className="space-y-2 px-3 py-2.5 text-xs sm:px-4"
                         >
-                          <div className="flex items-center gap-2.5">
-                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--surface-muted)] font-extrabold text-[var(--text)]">
-                              {s.rank}
-                            </span>
-                            <span className="font-bold text-[var(--text)]">
-                              {s.name}
-                            </span>
-                            <span className="text-[11px] text-[var(--text-muted)]">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-muted)] font-extrabold text-[var(--text)]">
+                                {s.rank}
+                              </span>
+                              <span className="min-w-0 break-words font-bold text-[var(--text)]">
+                                {s.name}
+                              </span>
+                            </div>
+                            <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-[var(--text-muted)]">
                               ({s.totalPrayers} صلاة)
                             </span>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2">
+                          {/* All 5 prayers on one single row without scroll */}
+                          <div className="grid grid-cols-5 gap-1">
                             {PRAYERS.map((p) => (
-                              <span
+                              <div
                                 key={p.type}
-                                className="rounded-lg bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]"
+                                className="flex flex-col items-center justify-center rounded-lg bg-[var(--surface-muted)] px-1 py-1 text-center"
                               >
-                                {p.label}: {s.breakdown[p.type]}
-                              </span>
+                                <span className="text-[9.5px] leading-tight text-[var(--text-muted)] sm:text-[10.5px]">
+                                  {p.label}
+                                </span>
+                                <span className="mt-0.5 text-[11px] font-extrabold leading-tight text-[var(--text)] sm:text-xs">
+                                  {s.breakdown[p.type]}
+                                </span>
+                              </div>
                             ))}
-                            <span className="font-extrabold text-[var(--primary)]">
-                              {formatPoints(s.points)} ن
+                          </div>
+
+                          {/* Points row underneath */}
+                          <div className="flex justify-end">
+                            <span className="rounded-lg bg-[var(--primary-soft)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--primary)]">
+                              {formatPoints(s.points)} نقطة
                             </span>
                           </div>
                         </div>

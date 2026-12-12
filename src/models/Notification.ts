@@ -5,6 +5,7 @@ export type NotificationType =
   | 'winner'
   | 'admin'
   | 'milestone'
+  | 'community'
   | 'system';
 
 export interface INotification extends Document {
@@ -13,6 +14,7 @@ export interface INotification extends Document {
   type: NotificationType;
   title: string;
   message: string;
+  link?: string;
   readBy: string[];
   deletedBy: string[];
   createdAt: Date;
@@ -29,7 +31,7 @@ const NotificationSchema = new Schema<INotification>(
     },
     type: {
       type: String,
-      enum: ['overtake', 'winner', 'admin', 'milestone', 'system'],
+      enum: ['overtake', 'winner', 'admin', 'milestone', 'community', 'system'],
       default: 'system',
     },
     title: {
@@ -40,6 +42,10 @@ const NotificationSchema = new Schema<INotification>(
     message: {
       type: String,
       required: true,
+      trim: true,
+    },
+    link: {
+      type: String,
       trim: true,
     },
     readBy: {
@@ -55,6 +61,13 @@ const NotificationSchema = new Schema<INotification>(
 );
 
 NotificationSchema.index({ userId: 1, createdAt: -1 });
+
+if (
+  mongoose.models.Notification &&
+  !mongoose.models.Notification.schema.path('link')
+) {
+  delete mongoose.models.Notification;
+}
 
 export const Notification: Model<INotification> =
   mongoose.models.Notification ||

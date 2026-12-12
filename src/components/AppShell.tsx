@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import {
   LuAward,
@@ -30,9 +30,10 @@ import { invalidateClientCachePrefix } from '@/lib/clientCache';
 
 interface NotificationItem {
   id: string;
-  type: 'overtake' | 'winner' | 'admin' | 'milestone' | 'system';
+  type: 'overtake' | 'winner' | 'admin' | 'milestone' | 'community' | 'system';
   title: string;
   message: string;
+  link?: string;
   isRead: boolean;
   createdAt: string;
 }
@@ -51,6 +52,7 @@ export function AppShell({
   initialUser?: ShellUser;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { data: session, status } = useSession();
   const { canInstall, promptInstall } = usePwa();
   const toast = useToast();
@@ -58,7 +60,14 @@ export function AppShell({
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const bellRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
+  const activeHref = pendingHref ?? pathname;
 
   const activeUser = session?.user ?? initialUser;
   const isAdmin = activeUser?.role === 'admin';
@@ -168,6 +177,8 @@ export function AppShell({
         return <LuMegaphone className="h-4 w-4 text-[var(--primary)]" />;
       case 'milestone':
         return <LuSparkles className="h-4 w-4 text-emerald-500" />;
+      case 'community':
+        return <LuBookOpen className="h-4 w-4 text-[var(--primary)]" />;
       default:
         return <LuBell className="h-4 w-4 text-[var(--text-muted)]" />;
     }
@@ -201,12 +212,16 @@ export function AppShell({
             {/* Desktop Nav */}
             <nav className="mr-2 hidden items-center gap-1 md:flex">
               {navItems.map((item) => {
-                const active = pathname === item.href;
+                const active = activeHref === item.href;
                 const Icon = item.icon;
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={true}
+                    onClick={() => {
+                      if (item.href !== pathname) setPendingHref(item.href);
+                    }}
                     className={cn(
                       'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-sm font-semibold transition',
                       active
@@ -306,6 +321,10 @@ export function AppShell({
                             type="button"
                             onClick={() => {
                               if (!n.isRead) markOneRead(n.id);
+                              if (n.link) {
+                                setBellOpen(false);
+                                router.push(n.link);
+                              }
                             }}
                             className="flex min-w-0 flex-1 items-start gap-2.5 text-right"
                           >
@@ -389,12 +408,16 @@ export function AppShell({
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 px-2 py-1.5 backdrop-blur-md md:hidden">
         <div className="mx-auto flex max-w-md items-center justify-around">
           {navItems.map((item) => {
-            const active = pathname === item.href;
+            const active = activeHref === item.href;
             const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
+                onClick={() => {
+                  if (item.href !== pathname) setPendingHref(item.href);
+                }}
                 className={cn(
                   'flex min-w-16 flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[11px] font-bold transition',
                   active

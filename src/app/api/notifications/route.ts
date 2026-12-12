@@ -26,6 +26,7 @@ export async function GET() {
         type: n.type,
         title: n.title,
         message: n.message,
+        link: n.link,
         isBroadcast: n.userId === null,
         isRead,
         createdAt: n.createdAt,

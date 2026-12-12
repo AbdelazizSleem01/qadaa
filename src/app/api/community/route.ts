@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/session';
 import { Post, type PostCategory } from '@/models/Post';
+import { Notification } from '@/models/Notification';
+import { User } from '@/models/User';
+import { sendPushToUsers } from '@/lib/push';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { fetchCommunityPosts, VALID_POST_CATEGORIES } from '@/lib/community';
 
@@ -78,6 +81,45 @@ export async function POST(req: Request) {
       category,
       content,
     });
+
+    const postIdStr = created._id.toString();
+    const authorIdStr = user._id.toString();
+    const plainPreview = content
+      .replace(/^# /gm, '')
+      .replace(/^> /gm, '')
+      .replace(/^- /gm, '')
+      .replace(/\*\*/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const snippet =
+      plainPreview.length > 90 ? `${plainPreview.slice(0, 90)}…` : plainPreview;
+    const notifTitle = `منشور جديد من ${user.name}`;
+    const postUrl = `/community?post=${postIdStr}`;
+
+    void Notification.create({
+      userId: null,
+      type: 'community',
+      title: notifTitle,
+      message: snippet,
+      link: postUrl,
+      readBy: [authorIdStr],
+      deletedBy: [authorIdStr],
+    }).catch((err) => console.error('post notification error:', err));
+
+    void User.find({ _id: { $ne: user._id }, isActive: true })
+      .select('_id')
+      .lean()
+      .then((others) => {
+        const ids = others.map((u) => u._id.toString());
+        if (ids.length > 0) {
+          return sendPushToUsers(ids, {
+            title: notifTitle,
+            body: snippet,
+            url: postUrl,
+          });
+        }
+      })
+      .catch((err) => console.error('post push error:', err));
 
     return NextResponse.json(
       {

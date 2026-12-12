@@ -11,8 +11,72 @@ import {
 
 const VALID_CATEGORIES: PostCategory[] = ['reminder', 'ayah', 'dua', 'motivation'];
 import { checkRateLimit } from '@/lib/rateLimit';
+import { Notification } from '@/models/Notification';
+import { User } from '@/models/User';
+import { sendPushToUsers } from '@/lib/push';
 
 export const dynamic = 'force-dynamic';
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const auth = await requireAuth();
+    if (auth.errorResponse) return auth.errorResponse;
+
+    const { id } = await context.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ error: 'معرف المنشور غير صالح' }, { status: 400 });
+    }
+
+    const post = await Post.findById(id).select('likes reactions').lean();
+    if (!post) {
+      return NextResponse.json({ error: 'المنشور غير موجود' }, { status: 404 });
+    }
+
+    const byUser = new Map<string, ReactionType>();
+    for (const uid of post.likes || []) {
+      byUser.set(uid, 'ameen');
+    }
+    for (const r of post.reactions || []) {
+      if (VALID_REACTIONS.includes(r.type)) {
+        byUser.set(r.userId, r.type);
+      }
+    }
+
+    const userIds = Array.from(byUser.keys()).filter((uid) =>
+      mongoose.Types.ObjectId.isValid(uid)
+    );
+    const users = userIds.length
+      ? await User.find({ _id: { $in: userIds } })
+          .select('_id name image')
+          .lean()
+      : [];
+
+    const userMap = new Map(
+      users.map((u) => [u._id.toString(), { name: u.name, image: u.image }])
+    );
+
+    const reactors = Array.from(byUser.entries()).map(([uid, type]) => {
+      const info = userMap.get(uid);
+      return {
+        userId: uid,
+        name: info?.name ?? 'عضو',
+        image: info?.image,
+        type,
+      };
+    });
+
+    return NextResponse.json({ reactors });
+  } catch (err) {
+    console.error('GET /api/community/[id] error:', err);
+    return NextResponse.json(
+      { error: 'تعذر تحميل المتفاعلين' },
+      { status: 500 }
+    );
+  }
+}
 
 export async function POST(
   req: Request,
@@ -103,6 +167,28 @@ export async function POST(
         createdAt,
       });
       await post.save();
+
+      if (post.authorId.toString() !== userIdStr) {
+        const postAuthorId = post.authorId.toString();
+        const postUrl = `/community?post=${post._id.toString()}`;
+        const commentSnippet =
+          content.length > 100 ? `${content.slice(0, 100)}…` : content;
+        const notifTitle = `تعليق جديد من ${user.name}`;
+
+        void Notification.create({
+          userId: post.authorId,
+          type: 'community',
+          title: notifTitle,
+          message: commentSnippet,
+          link: postUrl,
+        }).catch((err) => console.error('comment notification error:', err));
+
+        void sendPushToUsers([postAuthorId], {
+          title: notifTitle,
+          body: commentSnippet,
+          url: postUrl,
+        });
+      }
 
       return NextResponse.json(
         {

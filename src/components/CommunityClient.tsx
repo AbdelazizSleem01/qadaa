@@ -42,6 +42,13 @@ interface CommentItem {
   canDelete: boolean;
 }
 
+interface ReactorItem {
+  userId: string;
+  name: string;
+  image?: string;
+  type: ReactionType;
+}
+
 interface PostItem {
   id: string;
   category: PostCategory;
@@ -54,6 +61,7 @@ interface PostItem {
   myReaction?: ReactionType | null;
   reactionCounts?: Record<ReactionType, number>;
   totalReactions?: number;
+  reactors?: ReactorItem[];
   canDelete: boolean;
   comments: CommentItem[];
 }
@@ -668,11 +676,43 @@ export function CommunityClient({
 
   // Comments UI state
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
+  const [highlightedPostId, setHighlightedPostId] = useState<string | null>(null);
+  const handledDeepLinkRef = useRef<string | null>(null);
   const [openReactionPostId, setOpenReactionPostId] = useState<string | null>(null);
   const [commentEmojiPostId, setCommentEmojiPostId] = useState<string | null>(null);
   const [openMenuPostId, setOpenMenuPostId] = useState<string | null>(null);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
   const [sendingComment, setSendingComment] = useState<Record<string, boolean>>({});
+
+  // Reactors modal state
+  const [reactorsOpen, setReactorsOpen] = useState(false);
+  const [reactorsLoading, setReactorsLoading] = useState(false);
+  const [reactorsList, setReactorsList] = useState<ReactorItem[]>([]);
+  const [reactorsTab, setReactorsTab] = useState<'all' | ReactionType>('all');
+
+  const openReactorsModal = async (post: PostItem) => {
+    setReactorsOpen(true);
+    setReactorsTab('all');
+    if (post.reactors && post.reactors.length > 0) {
+      setReactorsList(post.reactors);
+      setReactorsLoading(false);
+      return;
+    }
+
+    setReactorsLoading(true);
+    setReactorsList([]);
+    try {
+      const res = await fetch(`/api/community/${post.id}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error('reactors_failed');
+      const data = await res.json();
+      setReactorsList(data.reactors ?? []);
+    } catch {
+      toast.error('تعذر التحميل', 'تعذر عرض قائمة المتفاعلين.');
+      setReactorsOpen(false);
+    } finally {
+      setReactorsLoading(false);
+    }
+  };
 
   const updatePostsAndCache = useCallback(
     (updater: (prev: PostItem[]) => PostItem[]) => {
@@ -736,6 +776,31 @@ export function CommunityClient({
   useEffect(() => {
     loadPosts(filter);
   }, [filter, loadPosts]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || posts.length === 0) return;
+    const targetId = new URLSearchParams(window.location.search).get('post');
+    if (!targetId || handledDeepLinkRef.current === targetId) return;
+
+    const exists = posts.some((p) => p.id === targetId);
+    if (!exists) {
+      if (filter !== 'all') setFilter('all');
+      return;
+    }
+
+    handledDeepLinkRef.current = targetId;
+    setOpenComments((prev) => ({ ...prev, [targetId]: true }));
+    setHighlightedPostId(targetId);
+
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`post-${targetId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+
+    const timer = setTimeout(() => setHighlightedPostId(null), 3500);
+    return () => clearTimeout(timer);
+  }, [posts, filter]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -878,6 +943,7 @@ export function CommunityClient({
                 totalReactions: data.totalReactions,
                 likedByMe: data.likedByMe,
                 likesCount: data.likesCount,
+                reactors: undefined,
               }
             : p
         )
@@ -1164,11 +1230,14 @@ export function CommunityClient({
             return (
               <article
                 key={post.id}
+                id={`post-${post.id}`}
                 className={cn(
                   'rounded-2xl border bg-[var(--surface)] p-3.5 shadow-sm transition [content-visibility:auto] [contain-intrinsic-size:auto_220px] sm:rounded-3xl sm:p-4',
-                  post.isPinned
-                    ? 'border-[var(--gold)]/50 ring-1 ring-[var(--gold)]/20'
-                    : 'border-[var(--border)]'
+                  highlightedPostId === post.id
+                    ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/35'
+                    : post.isPinned
+                      ? 'border-[var(--gold)]/50 ring-1 ring-[var(--gold)]/20'
+                      : 'border-[var(--border)]'
                 )}
               >
                 {/* Post Header */}
@@ -1314,7 +1383,7 @@ export function CommunityClient({
                                       onClick={() => handleReact(post.id, reaction.id)}
                                       title={reaction.label}
                                       className={cn(
-                                        'group flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold transition-transform hover:scale-115 active:scale-95',
+                                        'group flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold transition-transform hover:scale-115 active:scale-95',
                                         isSelected
                                           ? 'bg-[var(--primary)]/12 text-[var(--primary)]'
                                           : 'hover:bg-[var(--surface-muted)]'
@@ -1385,11 +1454,13 @@ export function CommunityClient({
                         </div>
 
                         {totalReactions > 0 && (
-                          <div
+                          <button
+                            type="button"
+                            onClick={() => openReactorsModal(post)}
                             title={activeEmojis
                               .map((r) => `${r.label}: ${counts[r.id]}`)
                               .join(' • ')}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-muted)]/40 px-1.5 py-1 text-[10px] font-bold text-[var(--text-muted)] sm:px-2 sm:text-[11px]"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-muted)]/40 px-1.5 py-1 text-[10px] font-bold text-[var(--text-muted)] transition hover:border-[var(--primary)]/50 hover:text-[var(--text)] sm:px-2 sm:text-[11px]"
                           >
                             <span className="flex -space-x-1 space-x-reverse">
                               {(activeEmojis.length > 0
@@ -1402,7 +1473,7 @@ export function CommunityClient({
                               ))}
                             </span>
                             <span>{totalReactions}</span>
-                          </div>
+                          </button>
                         )}
 
                         <button
@@ -1657,6 +1728,115 @@ export function CommunityClient({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* Facebook-style Reactors Modal */}
+      {reactorsOpen && (
+        <div
+          onClick={() => setReactorsOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+              <h3 className="text-sm font-extrabold text-[var(--text)]">
+                المتفاعلون ({reactorsList.length})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReactorsOpen(false)}
+                aria-label="إغلاق"
+                className="flex h-7 w-7 items-center justify-center rounded-xl text-[var(--text-muted)] transition hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
+              >
+                <LuX className="h-4 w-4" />
+              </button>
+            </div>
+
+            {!reactorsLoading && reactorsList.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[var(--border)] px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => setReactorsTab('all')}
+                  className={cn(
+                    'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition',
+                    reactorsTab === 'all'
+                      ? 'bg-[var(--primary)] text-white'
+                      : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'
+                  )}
+                >
+                  الكل ({reactorsList.length})
+                </button>
+                {REACTIONS.map((r) => {
+                  const count = reactorsList.filter((item) => item.type === r.id).length;
+                  if (count === 0) return null;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setReactorsTab(r.id)}
+                      className={cn(
+                        'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition',
+                        reactorsTab === r.id
+                          ? 'bg-[var(--primary)] text-white'
+                          : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'
+                      )}
+                    >
+                      <span>{r.emoji}</span>
+                      <span>{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="max-h-72 divide-y divide-[var(--border)] overflow-y-auto">
+              {reactorsLoading ? (
+                <div className="space-y-2.5 p-4">
+                  {[1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      className="h-10 animate-pulse rounded-xl bg-[var(--surface-muted)]"
+                    />
+                  ))}
+                </div>
+              ) : (
+                (reactorsTab === 'all'
+                  ? reactorsList
+                  : reactorsList.filter((r) => r.type === reactorsTab)
+                ).map((reactor) => {
+                  const meta =
+                    REACTIONS.find((r) => r.id === reactor.type) ?? REACTIONS[0];
+                  return (
+                    <div
+                      key={reactor.userId}
+                      className="flex items-center justify-between gap-3 px-4 py-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <Avatar
+                          name={reactor.name}
+                          image={reactor.image}
+                          size="sm"
+                        />
+                        <span className="truncate text-xs font-bold text-[var(--text)]">
+                          {reactor.name}
+                        </span>
+                      </div>
+                      <span
+                        title={meta.label}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-muted)]"
+                      >
+                        <span>{meta.emoji}</span>
+                        <span>{meta.label}</span>
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -8,10 +8,16 @@ interface ClientCacheEntry<T> {
 const memoryStore = new Map<string, ClientCacheEntry<unknown>>();
 const STORAGE_PREFIX = 'qadaa_cache_v1:';
 
-export function readClientCache<T>(key: string, maxAgeMs: number): T | null {
+export function readClientCacheMeta<T>(
+  key: string,
+  maxAgeMs: number
+): { value: T; ageMs: number } | null {
   const mem = memoryStore.get(key);
-  if (mem && Date.now() - mem.updatedAt <= maxAgeMs) {
-    return mem.value as T;
+  if (mem) {
+    const ageMs = Date.now() - mem.updatedAt;
+    if (ageMs <= maxAgeMs) {
+      return { value: mem.value as T, ageMs };
+    }
   }
 
   if (typeof window === 'undefined') return null;
@@ -19,15 +25,20 @@ export function readClientCache<T>(key: string, maxAgeMs: number): T | null {
     const raw = window.sessionStorage.getItem(STORAGE_PREFIX + key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ClientCacheEntry<T>;
-    if (Date.now() - parsed.updatedAt > maxAgeMs) {
+    const ageMs = Date.now() - parsed.updatedAt;
+    if (ageMs > maxAgeMs) {
       window.sessionStorage.removeItem(STORAGE_PREFIX + key);
       return null;
     }
     memoryStore.set(key, parsed);
-    return parsed.value;
+    return { value: parsed.value, ageMs };
   } catch {
     return null;
   }
+}
+
+export function readClientCache<T>(key: string, maxAgeMs: number): T | null {
+  return readClientCacheMeta<T>(key, maxAgeMs)?.value ?? null;
 }
 
 export function writeClientCache<T>(key: string, value: T): void {

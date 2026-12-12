@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { AppShell } from '@/components/AppShell';
 import { CommunityClient } from '@/components/CommunityClient';
+import { fetchCommunityPosts } from '@/lib/community';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,14 @@ export default async function CommunityPage() {
   if (!session.user.isActive) redirect('/login?error=inactive');
   if (!session.user.inviteVerified) redirect('/join');
 
+  const isAdmin = session.user.role === 'admin';
+  const initialPosts = await fetchCommunityPosts({
+    currentUserId: session.user.id,
+    isAdmin,
+    category: 'all',
+    limit: 20,
+  });
+
   return (
     <AppShell
       initialUser={{
@@ -20,7 +29,7 @@ export default async function CommunityPage() {
         role: session.user.role,
       }}
     >
-      <CommunityClient isAdmin={session.user.role === 'admin'} />
+      <CommunityClient isAdmin={isAdmin} initialPosts={initialPosts} />
     </AppShell>
   );
 }

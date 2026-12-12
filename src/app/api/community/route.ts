@@ -1,24 +1,10 @@
 import { NextResponse } from 'next/server';
-import mongoose from 'mongoose';
 import { requireAuth } from '@/lib/session';
 import { Post, type PostCategory } from '@/models/Post';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { fetchCommunityPosts, VALID_POST_CATEGORIES } from '@/lib/community';
 
 export const dynamic = 'force-dynamic';
-
-const VALID_CATEGORIES: PostCategory[] = [
-  'reminder',
-  'ayah',
-  'dua',
-  'motivation',
-];
-
-interface PopulatedUser {
-  _id: mongoose.Types.ObjectId;
-  name?: string;
-  image?: string;
-  role?: 'member' | 'admin';
-}
 
 export async function GET(req: Request) {
   try {
@@ -30,63 +16,12 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const categoryParam = searchParams.get('category') || 'all';
     const rawLimit = Number(searchParams.get('limit') || 20);
-    const limit = Math.max(5, Math.min(30, Number.isFinite(rawLimit) ? rawLimit : 20));
 
-    const filter: Record<string, unknown> = {};
-    if (
-      categoryParam !== 'all' &&
-      VALID_CATEGORIES.includes(categoryParam as PostCategory)
-    ) {
-      filter.category = categoryParam;
-    }
-
-    const posts = await Post.find(filter)
-      .sort({ isPinned: -1, createdAt: -1 })
-      .limit(limit)
-      .populate('authorId', 'name image role')
-      .populate('comments.authorId', 'name image role')
-      .lean();
-
-    const mapped = posts.map((post) => {
-      const author = post.authorId as unknown as PopulatedUser | null;
-      const authorIdStr = author?._id?.toString() ?? '';
-      const likes = Array.isArray(post.likes) ? post.likes : [];
-
-      return {
-        id: post._id.toString(),
-        category: post.category,
-        content: post.content,
-        isPinned: Boolean(post.isPinned),
-        createdAt: post.createdAt,
-        author: {
-          id: authorIdStr,
-          name: author?.name ?? 'عضو',
-          image: author?.image,
-          role: author?.role ?? 'member',
-        },
-        likesCount: likes.length,
-        likedByMe: likes.includes(currentUserId),
-        canDelete: isAdmin || authorIdStr === currentUserId,
-        comments: (post.comments || []).map((c) => {
-          const cAuthor = c.authorId as unknown as PopulatedUser | null;
-          const cAuthorIdStr = cAuthor?._id?.toString() ?? '';
-          return {
-            id: c._id.toString(),
-            content: c.content,
-            createdAt: c.createdAt,
-            author: {
-              id: cAuthorIdStr,
-              name: cAuthor?.name ?? 'عضو',
-              image: cAuthor?.image,
-              role: cAuthor?.role ?? 'member',
-            },
-            canDelete:
-              isAdmin ||
-              cAuthorIdStr === currentUserId ||
-              authorIdStr === currentUserId,
-          };
-        }),
-      };
+    const mapped = await fetchCommunityPosts({
+      currentUserId,
+      isAdmin,
+      category: categoryParam,
+      limit: rawLimit,
     });
 
     return NextResponse.json({ posts: mapped });
@@ -120,7 +55,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const content =
       typeof body?.content === 'string' ? body.content.trim() : '';
-    const category: PostCategory = VALID_CATEGORIES.includes(body?.category)
+    const category: PostCategory = VALID_POST_CATEGORIES.includes(body?.category)
       ? body.category
       : 'reminder';
 
@@ -159,6 +94,9 @@ export async function POST(req: Request) {
             image: user.image,
             role: user.role,
           },
+          myReaction: null,
+          reactionCounts: { ameen: 0, love: 0, like: 0, bless: 0 },
+          totalReactions: 0,
           likesCount: 0,
           likedByMe: false,
           canDelete: true,

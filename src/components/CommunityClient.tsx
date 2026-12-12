@@ -4,16 +4,19 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LuBold,
   LuBookOpen,
+  LuEllipsisVertical,
   LuFlame,
   LuHeading,
   LuHeart,
   LuList,
   LuMessageCircle,
+  LuPencil,
   LuPin,
   LuPlus,
   LuQuote,
   LuRemoveFormatting,
   LuSend,
+  LuSmile,
   LuSparkles,
   LuTrash2,
   LuX,
@@ -21,8 +24,8 @@ import {
 import { Avatar } from './Avatar';
 import { useToast } from './NotificationProvider';
 import { cn, formatRelativeArabic } from '@/lib/utils';
-import { readClientCache, writeClientCache } from '@/lib/clientCache';
-import type { PostCategory } from '@/models/Post';
+import { invalidateClientCachePrefix, readClientCacheMeta, writeClientCache } from '@/lib/clientCache';
+import type { PostCategory, ReactionType } from '@/models/Post';
 
 interface PostAuthor {
   id: string;
@@ -48,9 +51,50 @@ interface PostItem {
   author: PostAuthor;
   likesCount: number;
   likedByMe: boolean;
+  myReaction?: ReactionType | null;
+  reactionCounts?: Record<ReactionType, number>;
+  totalReactions?: number;
   canDelete: boolean;
   comments: CommentItem[];
 }
+
+const REACTIONS: {
+  id: ReactionType;
+  emoji: string;
+  label: string;
+  shortLabel?: string;
+  activeClass: string;
+}[] = [
+  {
+    id: 'ameen',
+    emoji: '🤲',
+    label: 'آمين',
+    activeClass:
+      'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+  },
+  {
+    id: 'love',
+    emoji: '❤️',
+    label: 'أحببته',
+    activeClass:
+      'border-rose-500/40 bg-rose-500/12 text-rose-600 dark:text-rose-400',
+  },
+  {
+    id: 'like',
+    emoji: '👍',
+    label: 'أعجبني',
+    activeClass:
+      'border-sky-500/40 bg-sky-500/12 text-sky-700 dark:text-sky-300',
+  },
+  {
+    id: 'bless',
+    emoji: '🌟',
+    label: 'جزاك الله خيراً',
+    shortLabel: 'جزاك الله',
+    activeClass:
+      'border-amber-500/40 bg-amber-500/12 text-amber-700 dark:text-amber-300',
+  },
+];
 
 const CATEGORIES: {
   id: PostCategory;
@@ -87,6 +131,73 @@ const CATEGORIES: {
     icon: LuFlame,
   },
 ];
+
+const EMOJI_GROUPS: { label: string; emojis: string[] }[] = [
+  {
+    label: 'إيمانيات وروحانيات',
+    emojis: [
+      '🌙', '🕌', '🕋', '🤲', '📿', '📖', '🕯️', '🕊️',
+      '✨', '🌟', '⭐', '💫', '☀️', '🌅', '🌄', '🌌',
+    ],
+  },
+  {
+    label: 'قلوب ومشاعر',
+    emojis: [
+      '💚', '🤍', '💛', '🩵', '❤️', '🧡', '💜', '💖',
+      '😊', '😌', '🥹', '😇', '🤗', '🙏', '🤝', '🫶',
+    ],
+  },
+  {
+    label: 'تشجيع وطبيعة',
+    emojis: [
+      '🔥', '💪', '👏', '🏆', '🥇', '🎯', '🚀', '💯',
+      '🌿', '🌱', '🌳', '🌸', '🌹', '🌺', '🍀', '💧',
+    ],
+  },
+];
+
+function EmojiPickerPopover({
+  onSelect,
+  position = 'bottom',
+  align = 'left',
+}: {
+  onSelect: (emoji: string) => void;
+  position?: 'top' | 'bottom';
+  align?: 'left' | 'right';
+}) {
+  return (
+    <div
+      className={cn(
+        'absolute z-30 w-64 max-w-[calc(100vw-2.5rem)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2.5 shadow-2xl sm:w-72 sm:p-3',
+        align === 'right' ? 'right-0' : 'left-0',
+        position === 'top' ? 'bottom-full mb-2' : 'mt-2'
+      )}
+    >
+      <div className="max-h-56 space-y-2.5 overflow-y-auto pl-1">
+        {EMOJI_GROUPS.map((group) => (
+          <div key={group.label}>
+            <p className="mb-1 text-[10px] font-extrabold text-[var(--text-muted)]">
+              {group.label}
+            </p>
+            <div className="grid grid-cols-7 gap-0.5 sm:grid-cols-8">
+              {group.emojis.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onSelect(emoji)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-lg transition hover:scale-110 hover:bg-[var(--surface-muted)]"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const CATEGORY_MAP = Object.fromEntries(CATEGORIES.map((c) => [c.id, c])) as Record<
   PostCategory,
@@ -187,10 +298,14 @@ function renderInlineBold(text: string): React.ReactNode {
   });
 }
 
-function FormattedPostContent({ content }: { content: string }) {
+const FormattedPostContent = React.memo(function FormattedPostContent({
+  content,
+}: {
+  content: string;
+}) {
   const lines = content.split('\n');
   return (
-    <div className="mt-3 space-y-1.5 text-sm leading-7 text-[var(--text)] sm:text-[15px]">
+    <div className="mt-2.5 space-y-1 text-[13px] leading-6 text-[var(--text)] sm:text-sm sm:leading-7">
       {lines.map((rawLine, idx) => {
         const line = rawLine.trimEnd();
         if (!line.trim()) {
@@ -200,7 +315,7 @@ function FormattedPostContent({ content }: { content: string }) {
           return (
             <h3
               key={idx}
-              className="text-base font-extrabold text-[var(--primary)] sm:text-lg"
+              className="text-[15px] font-extrabold text-[var(--primary)] sm:text-base"
             >
               {renderInlineBold(line.slice(2))}
             </h3>
@@ -228,38 +343,106 @@ function FormattedPostContent({ content }: { content: string }) {
       })}
     </div>
   );
-}
+});
+
+const COMMUNITY_CACHE_TTL_MS = 10 * 60 * 1000;
+const COMMUNITY_FRESH_MS = 25 * 1000;
 
 export function CommunityClient({
   isAdmin,
+  initialPosts,
 }: {
   isAdmin: boolean;
+  initialPosts?: PostItem[];
 }) {
   const toast = useToast();
-  const [posts, setPosts] = useState<PostItem[]>([]);
+  const [posts, setPosts] = useState<PostItem[]>(() => initialPosts ?? []);
   const [filter, setFilter] = useState<'all' | PostCategory>('all');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialPosts);
   const [loadError, setLoadError] = useState(false);
+
+  // Seed client cache immediately from SSR initialPosts
+  useEffect(() => {
+    if (initialPosts) {
+      writeClientCache('community:all', initialPosts);
+    }
+  }, [initialPosts]);
 
   // Composer state
   const [composerOpen, setComposerOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [newCategory, setNewCategory] = useState<PostCategory>('reminder');
   const [charCount, setCharCount] = useState(0);
   const [publishing, setPublishing] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
 
+  // Edit post state
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [editCategory, setEditCategory] = useState<PostCategory>('reminder');
+  const [editContent, setEditContent] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const emojiBoxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        emojiBoxRef.current &&
+        !emojiBoxRef.current.contains(e.target as Node)
+      ) {
+        setEmojiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [emojiOpen]);
+
   // Comments UI state
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
+  const [openReactionPostId, setOpenReactionPostId] = useState<string | null>(null);
+  const [commentEmojiPostId, setCommentEmojiPostId] = useState<string | null>(null);
+  const [openMenuPostId, setOpenMenuPostId] = useState<string | null>(null);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
   const [sendingComment, setSendingComment] = useState<Record<string, boolean>>({});
 
+  const updatePostsAndCache = useCallback(
+    (updater: (prev: PostItem[]) => PostItem[]) => {
+      setPosts((prev) => {
+        const next = updater(prev);
+        invalidateClientCachePrefix('community:');
+        writeClientCache(`community:${filter}`, next);
+        return next;
+      });
+    },
+    [filter]
+  );
+
   const loadPosts = useCallback(
-    async (targetFilter: 'all' | PostCategory = filter) => {
+    async (
+      targetFilter: 'all' | PostCategory = filter,
+      options?: { force?: boolean }
+    ) => {
       const cacheKey = `community:${targetFilter}`;
-      const cached = readClientCache<PostItem[]>(cacheKey, 2 * 60 * 1000);
-      if (cached) {
-        setPosts(cached);
+      const hit = readClientCacheMeta<PostItem[]>(cacheKey, COMMUNITY_CACHE_TTL_MS);
+      let hasInstantData = false;
+
+      if (hit) {
+        setPosts(hit.value);
         setLoading(false);
+        hasInstantData = true;
+        if (!options?.force && hit.ageMs < COMMUNITY_FRESH_MS) {
+          return;
+        }
+      } else if (targetFilter !== 'all') {
+        const allHit = readClientCacheMeta<PostItem[]>(
+          'community:all',
+          COMMUNITY_CACHE_TTL_MS
+        );
+        if (allHit) {
+          setPosts(allHit.value.filter((p) => p.category === targetFilter));
+          setLoading(false);
+          hasInstantData = true;
+        }
       }
 
       setLoadError(false);
@@ -273,7 +456,7 @@ export function CommunityClient({
         setPosts(nextPosts);
         writeClientCache(cacheKey, nextPosts);
       } catch {
-        if (!cached) setLoadError(true);
+        if (!hasInstantData) setLoadError(true);
       } finally {
         setLoading(false);
       }
@@ -283,6 +466,16 @@ export function CommunityClient({
 
   useEffect(() => {
     loadPosts(filter);
+  }, [filter, loadPosts]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadPosts(filter);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [filter, loadPosts]);
 
   const handlePublish = async (e: React.FormEvent) => {
@@ -311,9 +504,11 @@ export function CommunityClient({
 
       if (editor) editor.innerHTML = '';
       setCharCount(0);
+      setEmojiOpen(false);
       setComposerOpen(false);
       toast.success('تم النشر', 'جزاك الله خيراً على التذكير الطيب.');
-      await loadPosts(filter);
+      invalidateClientCachePrefix('community:');
+      await loadPosts(filter, { force: true });
     } catch {
       toast.error('خطأ في الاتصال', 'تعذر نشر المنشور.');
     } finally {
@@ -321,15 +516,79 @@ export function CommunityClient({
     }
   };
 
-  const handleToggleLike = async (postId: string) => {
+  useEffect(() => {
+    if (!openReactionPostId) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-reaction-tray]')) {
+        setOpenReactionPostId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [openReactionPostId]);
+
+  useEffect(() => {
+    if (!openMenuPostId) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-post-menu]')) {
+        setOpenMenuPostId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [openMenuPostId]);
+
+  useEffect(() => {
+    if (!commentEmojiPostId) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-comment-emoji]')) {
+        setCommentEmojiPostId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [commentEmojiPostId]);
+
+  const insertCommentEmoji = (postId: string, emoji: string) => {
+    setCommentInputs((prev) => {
+      const current = prev[postId] || '';
+      if (current.length + emoji.length > 400) return prev;
+      return { ...prev, [postId]: current + emoji };
+    });
+  };
+
+  const handleReact = async (postId: string, type: ReactionType) => {
+    setOpenReactionPostId(null);
     setPosts((prev) =>
       prev.map((p) => {
         if (p.id !== postId) return p;
-        const nextLiked = !p.likedByMe;
+        const prevReaction: ReactionType | null =
+          p.myReaction ?? (p.likedByMe ? 'ameen' : null);
+        const nextReaction: ReactionType | null =
+          prevReaction === type ? null : type;
+        const nextCounts: Record<ReactionType, number> = {
+          ameen: p.reactionCounts?.ameen ?? (p.likedByMe && !p.reactionCounts ? p.likesCount : 0),
+          love: p.reactionCounts?.love ?? 0,
+          like: p.reactionCounts?.like ?? 0,
+          bless: p.reactionCounts?.bless ?? 0,
+        };
+        if (prevReaction) {
+          nextCounts[prevReaction] = Math.max(0, nextCounts[prevReaction] - 1);
+        }
+        if (nextReaction) {
+          nextCounts[nextReaction] += 1;
+        }
+        const total = Object.values(nextCounts).reduce((a, b) => a + b, 0);
         return {
           ...p,
-          likedByMe: nextLiked,
-          likesCount: Math.max(0, p.likesCount + (nextLiked ? 1 : -1)),
+          myReaction: nextReaction,
+          reactionCounts: nextCounts,
+          totalReactions: total,
+          likedByMe: nextReaction !== null,
+          likesCount: total,
         };
       })
     );
@@ -337,14 +596,21 @@ export function CommunityClient({
     const res = await fetch(`/api/community/${postId}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'toggle_like' }),
+      body: JSON.stringify({ action: 'react', type }),
     });
     if (res.ok) {
       const data = await res.json();
-      setPosts((prev) =>
+      updatePostsAndCache((prev) =>
         prev.map((p) =>
           p.id === postId
-            ? { ...p, likedByMe: data.likedByMe, likesCount: data.likesCount }
+            ? {
+                ...p,
+                myReaction: data.myReaction,
+                reactionCounts: data.reactionCounts,
+                totalReactions: data.totalReactions,
+                likedByMe: data.likedByMe,
+                likesCount: data.likesCount,
+              }
             : p
         )
       );
@@ -370,7 +636,7 @@ export function CommunityClient({
       }
 
       setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
-      setPosts((prev) =>
+      updatePostsAndCache((prev) =>
         prev.map((p) =>
           p.id === postId ? { ...p, comments: [...p.comments, data.comment] } : p
         )
@@ -387,7 +653,7 @@ export function CommunityClient({
       body: JSON.stringify({ action: 'delete_comment', commentId }),
     });
     if (res.ok) {
-      setPosts((prev) =>
+      updatePostsAndCache((prev) =>
         prev.map((p) =>
           p.id === postId
             ? { ...p, comments: p.comments.filter((c) => c.id !== commentId) }
@@ -405,7 +671,51 @@ export function CommunityClient({
     });
     if (res.ok) {
       toast.info('تم التحديث', 'تم تحديث حالة التثبيت.');
-      await loadPosts(filter);
+      invalidateClientCachePrefix('community:');
+      await loadPosts(filter, { force: true });
+    }
+  };
+
+  const startEditPost = (post: PostItem) => {
+    setEditingPostId(post.id);
+    setEditCategory(post.category);
+    setEditContent(post.content);
+  };
+
+  const cancelEditPost = () => {
+    setEditingPostId(null);
+    setEditContent('');
+  };
+
+  const handleSaveEdit = async (postId: string) => {
+    const trimmed = editContent.trim();
+    if (trimmed.length < 2 || trimmed.length > 1000 || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/community/${postId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: trimmed, category: editCategory }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error('تعذر التعديل', data?.error || 'حاول مرة أخرى.');
+        return;
+      }
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? { ...p, content: data.post.content, category: data.post.category }
+            : p
+        )
+      );
+      invalidateClientCachePrefix('community:');
+      setEditingPostId(null);
+      toast.success('تم التعديل', 'تم تحديث المنشور بنجاح.');
+    } catch {
+      toast.error('تعذر التعديل', 'تحقق من الاتصال بالإنترنت.');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -416,6 +726,7 @@ export function CommunityClient({
       return;
     }
     setPosts((prev) => prev.filter((p) => p.id !== postId));
+    invalidateClientCachePrefix('community:');
     toast.info('تم الحذف', 'تمت إزالة المنشور.');
   };
 
@@ -479,10 +790,18 @@ export function CommunityClient({
     syncCharCount();
   };
 
+  const insertEmoji = (emoji: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+    document.execCommand('insertText', false, emoji);
+    syncCharCount();
+  };
+
   return (
-    <div className="space-y-3.5 sm:space-y-4">
+    <div className="mx-auto max-w-2xl space-y-3 sm:space-y-3.5">
       {/* Compact Spiritual Hero Header */}
-      <section className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-gradient-to-l from-[var(--primary-soft)] via-[var(--surface)] to-[var(--gold-soft)] px-3.5 py-3 shadow-xs sm:rounded-3xl sm:px-5 sm:py-4">
+      <section className="flex items-center justify-between gap-2.5 rounded-2xl border border-[var(--border)] bg-gradient-to-l from-[var(--primary-soft)] via-[var(--surface)] to-[var(--gold-soft)] px-3 py-2.5 shadow-xs sm:rounded-3xl sm:px-4 sm:py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] text-white shadow-xs sm:h-9 sm:w-9 sm:rounded-2xl">
             <LuBookOpen className="h-4 w-4" />
@@ -519,7 +838,7 @@ export function CommunityClient({
       {/* Post Composer (collapsible on mobile, always open on sm+) */}
       <section
         className={cn(
-          'rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm sm:block sm:rounded-3xl sm:p-5',
+          'rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm sm:block sm:rounded-3xl sm:p-4',
           composerOpen ? 'block' : 'hidden'
         )}
       >
@@ -602,23 +921,43 @@ export function CommunityClient({
             </button>
           </div>
 
-          <div
-            ref={editorRef}
-            contentEditable
-            suppressContentEditableWarning
-            dir="rtl"
-            role="textbox"
-            aria-multiline="true"
-            data-placeholder="اكتب تذكيراً، آية، دعاءً، أو رسالة تحفيز..."
-            onInput={syncCharCount}
-            onPaste={(e) => {
-              e.preventDefault();
-              const plain = e.clipboardData.getData('text/plain');
-              document.execCommand('insertText', false, plain);
-              syncCharCount();
-            }}
-            className="min-h-24 max-h-56 w-full overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/40 p-3 text-sm leading-relaxed text-[var(--text)] outline-none transition empty:before:pointer-events-none empty:before:text-[var(--text-muted)] empty:before:content-[attr(data-placeholder)] focus:border-[var(--primary)] focus:bg-[var(--surface)] [&_b]:font-extrabold [&_blockquote]:my-1 [&_blockquote]:rounded-xl [&_blockquote]:border-r-2 [&_blockquote]:border-[var(--gold)] [&_blockquote]:bg-[var(--gold-soft)]/50 [&_blockquote]:px-3 [&_blockquote]:py-1.5 [&_blockquote]:font-semibold [&_h3]:my-1 [&_h3]:text-base [&_h3]:font-extrabold [&_h3]:text-[var(--primary)] [&_li]:my-0.5 [&_strong]:font-extrabold [&_ul]:list-disc [&_ul]:pr-5"
-          />
+          <div className="relative" ref={emojiBoxRef}>
+            <div
+              ref={editorRef}
+              contentEditable
+              suppressContentEditableWarning
+              dir="rtl"
+              role="textbox"
+              aria-multiline="true"
+              data-placeholder="اكتب تذكيراً، آية، دعاءً، أو رسالة تحفيز..."
+              onInput={syncCharCount}
+              onPaste={(e) => {
+                e.preventDefault();
+                const plain = e.clipboardData.getData('text/plain');
+                document.execCommand('insertText', false, plain);
+                syncCharCount();
+              }}
+              className="min-h-24 max-h-56 w-full overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/40 p-3 pb-10 pl-11 text-sm leading-relaxed text-[var(--text)] outline-none transition empty:before:pointer-events-none empty:before:text-[var(--text-muted)] empty:before:content-[attr(data-placeholder)] focus:border-[var(--primary)] focus:bg-[var(--surface)] [&_b]:font-extrabold [&_blockquote]:my-1 [&_blockquote]:rounded-xl [&_blockquote]:border-r-2 [&_blockquote]:border-[var(--gold)] [&_blockquote]:bg-[var(--gold-soft)]/50 [&_blockquote]:px-3 [&_blockquote]:py-1.5 [&_blockquote]:font-semibold [&_h3]:my-1 [&_h3]:text-base [&_h3]:font-extrabold [&_h3]:text-[var(--primary)] [&_li]:my-0.5 [&_strong]:font-extrabold [&_ul]:list-disc [&_ul]:pr-5"
+            />
+
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setEmojiOpen((v) => !v)}
+              aria-label="إضافة إيموجي"
+              title="إضافة إيموجي"
+              className={cn(
+                'absolute bottom-2.5 left-2.5 flex h-8 w-8 items-center justify-center rounded-xl border transition',
+                emojiOpen
+                  ? 'border-[var(--gold)] bg-[var(--gold-soft)] text-[var(--gold)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:border-[var(--gold)] hover:text-[var(--gold)]'
+              )}
+            >
+              <LuSmile className="h-4 w-4" />
+            </button>
+
+            {emojiOpen && <EmojiPickerPopover onSelect={insertEmoji} />}
+          </div>
 
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-[var(--text-muted)]">
@@ -700,7 +1039,7 @@ export function CommunityClient({
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {posts.map((post) => {
             const catMeta = CATEGORY_MAP[post.category] || CATEGORIES[0];
             const CatIcon = catMeta.icon;
@@ -710,38 +1049,31 @@ export function CommunityClient({
               <article
                 key={post.id}
                 className={cn(
-                  'rounded-3xl border bg-[var(--surface)] p-4 shadow-sm transition sm:p-5',
+                  'rounded-2xl border bg-[var(--surface)] p-3.5 shadow-sm transition [content-visibility:auto] [contain-intrinsic-size:auto_220px] sm:rounded-3xl sm:p-4',
                   post.isPinned
                     ? 'border-[var(--gold)]/50 ring-1 ring-[var(--gold)]/20'
                     : 'border-[var(--border)]'
                 )}
               >
                 {/* Post Header */}
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <Avatar
                       name={post.author.name}
                       image={post.author.image}
                       size="md"
                     />
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-extrabold text-[var(--text)]">
-                          {post.author.name}
-                        </span>
-                        {post.author.role === 'admin' && (
-                          <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--primary)]">
-                            أدمن
-                          </span>
-                        )}
-                      </div>
+                    <div className="min-w-0">
+                      <span className="block break-words text-[13px] leading-snug font-extrabold text-[var(--text)] sm:text-sm">
+                        {post.author.name}
+                      </span>
                       <p className="text-[11px] text-[var(--text-muted)]">
                         {formatRelativeArabic(post.createdAt)}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     {post.isPinned && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-[var(--gold)]/30 bg-[var(--gold-soft)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--gold)]">
                         <LuPin className="h-3 w-3" />
@@ -760,49 +1092,223 @@ export function CommunityClient({
                   </div>
                 </div>
 
-                {/* Post Content */}
-                <FormattedPostContent content={post.content} />
+                {/* Post Content / Inline Edit */}
+                {editingPostId === post.id ? (
+                  <div className="mt-3 space-y-2.5 rounded-2xl border border-[var(--primary)]/30 bg-[var(--surface-muted)]/45 p-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {CATEGORIES.map((cat) => {
+                        const Icon = cat.icon;
+                        const active = editCategory === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setEditCategory(cat.id)}
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition',
+                              active
+                                ? 'border-[var(--primary)] bg-[var(--primary)] text-white'
+                                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)]'
+                            )}
+                          >
+                            <Icon className="h-3 w-3" />
+                            <span>{cat.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <textarea
+                      value={editContent}
+                      onChange={(e) => setEditContent(e.target.value)}
+                      maxLength={1000}
+                      rows={4}
+                      className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        {editContent.trim().length} / 1000
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={cancelEditPost}
+                          disabled={savingEdit}
+                          className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--text-muted)] transition hover:text-[var(--text)]"
+                        >
+                          إلغاء
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveEdit(post.id)}
+                          disabled={
+                            savingEdit ||
+                            editContent.trim().length < 2 ||
+                            editContent.trim().length > 1000
+                          }
+                          className="rounded-xl bg-[var(--primary)] px-3.5 py-1.5 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+                        >
+                          {savingEdit ? 'جاري الحفظ...' : 'حفظ التعديل'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <FormattedPostContent content={post.content} />
+                )}
 
                 {/* Post Actions */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleLike(post.id)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition',
-                        post.likedByMe
-                          ? 'border-rose-500/35 bg-rose-500/12 text-rose-600 dark:text-rose-400'
-                          : 'border-[var(--border)] bg-[var(--surface-muted)]/60 text-[var(--text-muted)] hover:text-rose-500'
-                      )}
-                    >
-                      <LuHeart
-                        className={cn(
-                          'h-3.5 w-3.5',
-                          post.likedByMe && 'fill-current'
+                {(() => {
+                  const activeReactionKey: ReactionType | null =
+                    post.myReaction ?? (post.likedByMe ? 'ameen' : null);
+                  const activeReactionMeta = activeReactionKey
+                    ? REACTIONS.find((r) => r.id === activeReactionKey)
+                    : null;
+                  const totalReactions = post.totalReactions ?? post.likesCount ?? 0;
+                  const counts = post.reactionCounts ?? {
+                    ameen: post.likesCount || 0,
+                    love: 0,
+                    like: 0,
+                    bless: 0,
+                  };
+                  const activeEmojis = REACTIONS.filter((r) => counts[r.id] > 0);
+                  const trayOpen = openReactionPostId === post.id;
+
+                  return (
+                    <div className="mt-3 flex items-center justify-between gap-1 border-t border-[var(--border)] pt-2.5 sm:gap-2">
+                      <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+                        <div
+                          data-reaction-tray
+                          onMouseEnter={() => setOpenReactionPostId(post.id)}
+                          onMouseLeave={() =>
+                            setOpenReactionPostId((curr) =>
+                              curr === post.id ? null : curr
+                            )
+                          }
+                          className="relative inline-flex shrink-0 items-center"
+                        >
+                          {/* Facebook-style Floating Reactions Tray */}
+                          {trayOpen && (
+                            <div className="absolute bottom-full right-0 z-30 pb-1.5">
+                              <div className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-xl">
+                                {REACTIONS.map((reaction) => {
+                                  const isSelected = activeReactionKey === reaction.id;
+                                  return (
+                                    <button
+                                      key={reaction.id}
+                                      type="button"
+                                      onClick={() => handleReact(post.id, reaction.id)}
+                                      title={reaction.label}
+                                      className={cn(
+                                        'group flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold transition-transform hover:scale-115 active:scale-95',
+                                        isSelected
+                                          ? 'bg-[var(--primary)]/12 text-[var(--primary)]'
+                                          : 'hover:bg-[var(--surface-muted)]'
+                                      )}
+                                    >
+                                      <span className="text-base leading-none">
+                                        {reaction.emoji}
+                                      </span>
+                                      <span className="hidden text-[11px] sm:inline">
+                                        {reaction.label}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Main Reaction Pill + Picker Trigger */}
+                          <div className="inline-flex shrink-0 items-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/60">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleReact(post.id, activeReactionKey ?? 'ameen')
+                              }
+                              className={cn(
+                                'inline-flex items-center gap-1 whitespace-nowrap px-2 py-1.5 text-[11px] font-bold transition sm:gap-1.5 sm:px-2.5 sm:text-xs',
+                                activeReactionMeta
+                                  ? activeReactionMeta.activeClass
+                                  : 'text-[var(--text-muted)] hover:text-[var(--primary)]'
+                              )}
+                            >
+                              {activeReactionMeta ? (
+                                <span className="text-sm leading-none">
+                                  {activeReactionMeta.emoji}
+                                </span>
+                              ) : (
+                                <LuHeart className="h-3.5 w-3.5 shrink-0" />
+                              )}
+                              {activeReactionMeta ? (
+                                <>
+                                  <span className="sm:hidden">
+                                    {activeReactionMeta.shortLabel ?? activeReactionMeta.label}
+                                  </span>
+                                  <span className="hidden sm:inline">
+                                    {activeReactionMeta.label}
+                                  </span>
+                                </>
+                              ) : (
+                                <span>آمين</span>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenReactionPostId((curr) =>
+                                  curr === post.id ? null : post.id
+                                )
+                              }
+                              title="اختر تفاعل (أحببته / أعجبني / آمين)"
+                              aria-label="اختر تفاعل"
+                              className="border-r border-[var(--border)] px-1.5 py-1.5 text-[10px] text-[var(--text-muted)] transition hover:bg-[var(--surface-muted)] hover:text-[var(--text)] sm:px-2 sm:text-[11px]"
+                            >
+                              ❤️👍
+                            </button>
+                          </div>
+                        </div>
+
+                        {totalReactions > 0 && (
+                          <div
+                            title={activeEmojis
+                              .map((r) => `${r.label}: ${counts[r.id]}`)
+                              .join(' • ')}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-muted)]/40 px-1.5 py-1 text-[10px] font-bold text-[var(--text-muted)] sm:px-2 sm:text-[11px]"
+                          >
+                            <span className="flex -space-x-1 space-x-reverse">
+                              {(activeEmojis.length > 0
+                                ? activeEmojis
+                                : [REACTIONS[0]]
+                              ).map((r) => (
+                                <span key={r.id} className="text-xs leading-none">
+                                  {r.emoji}
+                                </span>
+                              ))}
+                            </span>
+                            <span>{totalReactions}</span>
+                          </div>
                         )}
-                      />
-                      <span>{post.likesCount > 0 ? post.likesCount : 'آمين'}</span>
-                    </button>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenComments((prev) => ({
-                          ...prev,
-                          [post.id]: !prev[post.id],
-                        }))
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/60 px-3 py-1.5 text-xs font-bold text-[var(--text-muted)] transition hover:text-[var(--primary)]"
-                    >
-                      <LuMessageCircle className="h-3.5 w-3.5" />
-                      <span>
-                        تعليق{post.comments.length > 0 ? ` (${post.comments.length})` : ''}
-                      </span>
-                    </button>
-                  </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenComments((prev) => ({
+                              ...prev,
+                              [post.id]: !prev[post.id],
+                            }))
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/60 px-2 py-1 text-[11px] font-bold text-[var(--text-muted)] transition hover:text-[var(--primary)] sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
+                        >
+                          <LuMessageCircle className="h-3.5 w-3.5" />
+                          <span>
+                            تعليق{post.comments.length > 0 ? ` (${post.comments.length})` : ''}
+                          </span>
+                        </button>
+                      </div>
 
-                  <div className="flex items-center gap-1">
+                  {/* Desktop inline post actions */}
+                  <div className="hidden shrink-0 items-center gap-1 sm:flex">
                     {isAdmin && (
                       <button
                         type="button"
@@ -820,17 +1326,111 @@ export function CommunityClient({
                     )}
 
                     {post.canDelete && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePost(post.id)}
-                        title="حذف المنشور"
-                        className="rounded-xl p-2 text-xs text-[var(--text-muted)] transition hover:bg-rose-500/10 hover:text-rose-500"
-                      >
-                        <LuTrash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            editingPostId === post.id
+                              ? cancelEditPost()
+                              : startEditPost(post)
+                          }
+                          title="تعديل المنشور"
+                          className={cn(
+                            'rounded-xl p-2 text-xs transition',
+                            editingPostId === post.id
+                              ? 'bg-[var(--primary)]/15 text-[var(--primary)]'
+                              : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--primary)]'
+                          )}
+                        >
+                          <LuPencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePost(post.id)}
+                          title="حذف المنشور"
+                          className="rounded-xl p-2 text-xs text-[var(--text-muted)] transition hover:bg-rose-500/10 hover:text-rose-500"
+                        >
+                          <LuTrash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
+
+                  {/* Mobile 3-dots menu */}
+                  {(isAdmin || post.canDelete) && (
+                    <div className="relative shrink-0 sm:hidden" data-post-menu>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenMenuPostId((curr) =>
+                            curr === post.id ? null : post.id
+                          )
+                        }
+                        aria-label="خيارات المنشور"
+                        title="خيارات المنشور"
+                        className="flex h-7 w-7 items-center justify-center rounded-xl text-[var(--text-muted)] transition hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
+                      >
+                        <LuEllipsisVertical className="h-4 w-4" />
+                      </button>
+
+                      {openMenuPostId === post.id && (
+                        <div className="absolute bottom-full left-0 z-30 mb-1.5 w-40 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuPostId(null);
+                                handleTogglePin(post.id);
+                              }}
+                              className={cn(
+                                'flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold transition',
+                                post.isPinned
+                                  ? 'text-[var(--gold)] hover:bg-[var(--gold-soft)]/50'
+                                  : 'text-[var(--text)] hover:bg-[var(--surface-muted)]'
+                              )}
+                            >
+                              <LuPin className="h-3.5 w-3.5 shrink-0" />
+                              <span>{post.isPinned ? 'إلغاء التثبيت' : 'تثبيت المنشور'}</span>
+                            </button>
+                          )}
+
+                          {post.canDelete && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuPostId(null);
+                                  if (editingPostId === post.id) {
+                                    cancelEditPost();
+                                  } else {
+                                    startEditPost(post);
+                                  }
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-[var(--text)] transition hover:bg-[var(--surface-muted)]"
+                              >
+                                <LuPencil className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
+                                <span>تعديل المنشور</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuPostId(null);
+                                  handleDeletePost(post.id);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-500/10 dark:text-rose-400"
+                              >
+                                <LuTrash2 className="h-3.5 w-3.5 shrink-0" />
+                                <span>حذف المنشور</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
+                  );
+                })()}
 
                 {/* Collapsible Comments Section */}
                 {commentsOpen && (
@@ -884,19 +1484,48 @@ export function CommunityClient({
                       onSubmit={(e) => handleAddComment(e, post.id)}
                       className="flex items-center gap-2"
                     >
-                      <input
-                        type="text"
-                        maxLength={400}
-                        value={commentInputs[post.id] || ''}
-                        onChange={(e) =>
-                          setCommentInputs((prev) => ({
-                            ...prev,
-                            [post.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="أضف تعليقاً طيباً..."
-                        className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--text)] outline-none focus:border-[var(--primary)]"
-                      />
+                      <div className="relative flex-1" data-comment-emoji>
+                        <input
+                          type="text"
+                          maxLength={400}
+                          value={commentInputs[post.id] || ''}
+                          onChange={(e) =>
+                            setCommentInputs((prev) => ({
+                              ...prev,
+                              [post.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="أضف تعليقاً طيباً..."
+                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2 pr-3 pl-9 text-xs text-[var(--text)] outline-none focus:border-[var(--primary)]"
+                        />
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() =>
+                            setCommentEmojiPostId((curr) =>
+                              curr === post.id ? null : post.id
+                            )
+                          }
+                          aria-label="إضافة إيموجي للتعليق"
+                          title="إضافة إيموجي"
+                          className={cn(
+                            'absolute top-1/2 left-1.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-lg transition',
+                            commentEmojiPostId === post.id
+                              ? 'bg-[var(--gold-soft)] text-[var(--gold)]'
+                              : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--gold)]'
+                          )}
+                        >
+                          <LuSmile className="h-4 w-4" />
+                        </button>
+
+                        {commentEmojiPostId === post.id && (
+                          <EmojiPickerPopover
+                            position="top"
+                            align="right"
+                            onSelect={(emoji) => insertCommentEmoji(post.id, emoji)}
+                          />
+                        )}
+                      </div>
                       <button
                         type="submit"
                         disabled={

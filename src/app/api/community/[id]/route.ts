@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { requireAuth } from '@/lib/session';
-import { Post } from '@/models/Post';
+import {
+  Post,
+  summarizePostReactions,
+  VALID_REACTIONS,
+  type PostCategory,
+  type ReactionType,
+} from '@/models/Post';
+
+const VALID_CATEGORIES: PostCategory[] = ['reminder', 'ayah', 'dua', 'motivation'];
 import { checkRateLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
@@ -29,18 +37,32 @@ export async function POST(
       return NextResponse.json({ error: 'المنشور غير موجود' }, { status: 404 });
     }
 
-    if (action === 'toggle_like') {
-      const hasLiked = post.likes.includes(userIdStr);
-      if (hasLiked) {
-        post.likes = post.likes.filter((uid) => uid !== userIdStr);
-      } else {
-        post.likes.push(userIdStr);
+    if (action === 'react' || action === 'toggle_like') {
+      const requestedType: ReactionType =
+        action === 'react' && VALID_REACTIONS.includes(body?.type)
+          ? body.type
+          : 'ameen';
+
+      const existingReaction = (post.reactions || []).find(
+        (r) => r.userId === userIdStr
+      )?.type;
+      const currentReaction: ReactionType | null =
+        existingReaction ?? (post.likes.includes(userIdStr) ? 'ameen' : null);
+
+      post.likes = post.likes.filter((uid) => uid !== userIdStr);
+      post.reactions = (post.reactions || []).filter(
+        (r) => r.userId !== userIdStr
+      );
+
+      if (currentReaction !== requestedType) {
+        post.reactions.push({ userId: userIdStr, type: requestedType });
       }
+
+      post.markModified('reactions');
       await post.save();
       return NextResponse.json({
         ok: true,
-        likesCount: post.likes.length,
-        likedByMe: !hasLiked,
+        ...summarizePostReactions(post.likes, post.reactions, userIdStr),
       });
     }
 
@@ -149,6 +171,74 @@ export async function POST(
     console.error('POST /api/community/[id] error:', err);
     return NextResponse.json(
       { error: 'تعذر تنفيذ الإجراء' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const auth = await requireAuth();
+    if (auth.errorResponse) return auth.errorResponse;
+    const { user } = auth;
+
+    const { id } = await context.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ error: 'معرف المنشور غير صالح' }, { status: 400 });
+    }
+
+    const post = await Post.findById(id);
+    if (!post) {
+      return NextResponse.json({ error: 'المنشور غير موجود' }, { status: 404 });
+    }
+
+    if (
+      post.authorId.toString() !== user._id.toString() &&
+      user.role !== 'admin'
+    ) {
+      return NextResponse.json(
+        { error: 'غير مسموح لك بتعديل هذا المنشور' },
+        { status: 403 }
+      );
+    }
+
+    const body = await req.json();
+    const content = typeof body?.content === 'string' ? body.content.trim() : '';
+    if (content.length < 2 || content.length > 1000) {
+      return NextResponse.json(
+        { error: 'المحتوى يجب أن يكون بين حرفين و 1000 حرف' },
+        { status: 400 }
+      );
+    }
+
+    if (body?.category !== undefined) {
+      if (!VALID_CATEGORIES.includes(body.category)) {
+        return NextResponse.json(
+          { error: 'تصنيف المنشور غير صالح' },
+          { status: 400 }
+        );
+      }
+      post.category = body.category;
+    }
+
+    post.content = content;
+    await post.save();
+
+    return NextResponse.json({
+      ok: true,
+      post: {
+        id: post._id.toString(),
+        category: post.category,
+        content: post.content,
+      },
+    });
+  } catch (err) {
+    console.error('PATCH /api/community/[id] error:', err);
+    return NextResponse.json(
+      { error: 'تعذر تعديل المنشور' },
       { status: 500 }
     );
   }

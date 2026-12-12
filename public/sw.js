@@ -1,5 +1,5 @@
-const CACHE_NAME = 'qadaa-pwa-v2';
-const STATIC_ASSETS = ['/manifest.json', '/icons/logo.png'];
+const CACHE_NAME = 'qadaa-pwa-v3';
+const STATIC_ASSETS = ['/manifest.json', '/icons/logo-sm.png', '/icons/logo.png', '/icons/icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -55,11 +55,17 @@ self.addEventListener('push', (event) => {
     data.body = event.data.text();
   }
 
+  const displayTitle = data.title.startsWith('قضاء')
+    ? data.title
+    : `قضاء — ${data.title}`;
+  const iconUrl = new URL('/icons/logo-sm.png', self.location.origin).href;
+  const badgeUrl = new URL('/icons/icon.svg', self.location.origin).href;
+
   event.waitUntil(
-    self.registration.showNotification(data.title, {
+    self.registration.showNotification(displayTitle, {
       body: data.body,
-      icon: '/icons/logo.png',
-      badge: '/icons/logo.png',
+      icon: iconUrl,
+      badge: badgeUrl,
       dir: 'rtl',
       lang: 'ar',
       data: { url: data.url },

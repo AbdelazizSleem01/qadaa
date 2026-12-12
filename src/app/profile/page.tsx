@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { AppShell } from '@/components/AppShell';
 import { ProfileClient } from '@/components/ProfileClient';
 
 export const dynamic = 'force-dynamic';
@@ -12,15 +11,5 @@ export default async function ProfilePage() {
   if (!session.user.isActive) redirect('/login?error=inactive');
   if (!session.user.inviteVerified) redirect('/join');
 
-  return (
-    <AppShell
-      initialUser={{
-        name: session.user.name,
-        image: session.user.image,
-        role: session.user.role,
-      }}
-    >
-      <ProfileClient />
-    </AppShell>
-  );
+  return <ProfileClient />;
 }

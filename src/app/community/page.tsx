@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { AppShell } from '@/components/AppShell';
 import { CommunityClient } from '@/components/CommunityClient';
 import { fetchCommunityPosts } from '@/lib/community';
 
@@ -21,15 +20,5 @@ export default async function CommunityPage() {
     limit: 20,
   });
 
-  return (
-    <AppShell
-      initialUser={{
-        name: session.user.name,
-        image: session.user.image,
-        role: session.user.role,
-      }}
-    >
-      <CommunityClient isAdmin={isAdmin} initialPosts={initialPosts} />
-    </AppShell>
-  );
+  return <CommunityClient isAdmin={isAdmin} initialPosts={initialPosts} />;
 }

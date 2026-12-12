@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { AppShell } from '@/components/AppShell';
 import { ChampionsClient } from '@/components/ChampionsClient';
 
 export const dynamic = 'force-dynamic';
@@ -12,15 +11,5 @@ export default async function ChampionsPage() {
   if (!session.user.isActive) redirect('/login?error=inactive');
   if (!session.user.inviteVerified) redirect('/join');
 
-  return (
-    <AppShell
-      initialUser={{
-        name: session.user.name,
-        image: session.user.image,
-        role: session.user.role,
-      }}
-    >
-      <ChampionsClient />
-    </AppShell>
-  );
+  return <ChampionsClient />;
 }

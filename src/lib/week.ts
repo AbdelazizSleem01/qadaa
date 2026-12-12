@@ -195,3 +195,19 @@ export function calculateStreak(dayKeys: string[], now: Date = new Date()): numb
   }
   return streak;
 }
+
+export function getCairoMonthKey(date: Date = new Date()): string {
+  const parts = getCairoParts(date);
+  return `${parts.year}-${pad2(parts.month)}`;
+}
+
+export function getMonthArabicLabel(monthKey: string): string {
+  const [year, month] = monthKey.split('-').map(Number);
+  if (!year || !month) return monthKey;
+  const utcDate = new Date(Date.UTC(year, month - 1, 15));
+  return new Intl.DateTimeFormat('ar-EG', {
+    timeZone: CAIRO_TIMEZONE,
+    month: 'long',
+    year: 'numeric',
+  }).format(utcDate);
+}

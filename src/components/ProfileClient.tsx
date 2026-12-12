@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { signOut } from 'next-auth/react';
 import {
   LuAward,
+  LuCalendarDays,
   LuFlame,
   LuLock,
   LuLogOut,
@@ -29,6 +30,7 @@ interface ProfileData {
     image?: string;
     role: 'member' | 'admin';
     personalGoalDays: number;
+    createdAt?: string;
   };
   stats: {
     weekPoints: number;
@@ -149,6 +151,15 @@ export function ProfileClient() {
     1,
     ...PRAYERS.map((p) => data.stats.allBreakdown[p.type])
   );
+  const daysInApp = data.profile.createdAt
+    ? Math.max(
+        1,
+        Math.floor(
+          (Date.now() - new Date(data.profile.createdAt).getTime()) /
+            (1000 * 60 * 60 * 24)
+        ) + 1
+      )
+    : 1;
 
   return (
     <div className="space-y-5">
@@ -173,6 +184,13 @@ export function ProfileClient() {
             </div>
             <p className="text-xs text-[var(--text-muted)]" dir="ltr">
               {data.profile.email}
+            </p>
+            <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--text-muted)]">
+              <LuCalendarDays className="h-3.5 w-3.5 text-[var(--primary)]" />
+              <span>
+                في التطبيق منذ {daysInApp}{' '}
+                {daysInApp === 1 ? 'يوم' : daysInApp === 2 ? 'يومين' : daysInApp <= 10 ? 'أيام' : 'يوماً'}
+              </span>
             </p>
           </div>
         </div>

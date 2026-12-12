@@ -12,10 +12,15 @@ import {
   LuSunrise,
   LuSunset,
   LuTrash2,
+  LuUser,
+  LuUsers,
 } from 'react-icons/lu';
 import {
+  CONGREGATION_BONUS,
   formatPoints,
+  FULL_DAY_CONGREGATION_POINTS,
   FULL_DAY_POINTS,
+  getPrayerPoints,
   PRAYER_MAP,
   PRAYERS,
   type PrayerType,
@@ -27,6 +32,7 @@ export interface RecentPrayerLog {
   id: string;
   prayerType: PrayerType;
   points: number;
+  isCongregation?: boolean;
   dayKey: string;
   weekKey: string;
   createdAt: string;
@@ -55,6 +61,7 @@ export function QuickLogPanel({
 }: QuickLogPanelProps) {
   const toast = useToast();
   const [submitting, setSubmitting] = useState<string | null>(null);
+  const [isCongregation, setIsCongregation] = useState(false);
   const [confirmFullDay, setConfirmFullDay] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
@@ -76,12 +83,13 @@ export function QuickLogPanel({
     if (submitting) return;
     setSubmitting(prayerType);
     const meta = PRAYER_MAP[prayerType];
+    const earnedPoints = getPrayerPoints(prayerType, isCongregation);
 
     try {
       const res = await fetch('/api/prayers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'single', prayerType }),
+        body: JSON.stringify({ mode: 'single', prayerType, isCongregation }),
       });
 
       const data = await res.json();
@@ -92,8 +100,8 @@ export function QuickLogPanel({
 
       const logIds: string[] = data.logIds ?? [];
       toast.undoable(
-        `تقبّل الله! +${formatPoints(meta.points)} نقطة`,
-        `تم تسجيل قضاء صلاة ${meta.label} الفائتة (${meta.shortDesc}).`,
+        `تقبّل الله! +${formatPoints(earnedPoints)} نقطة`,
+        `تم تسجيل قضاء صلاة ${meta.label} الفائتة${isCongregation ? ' (جماعة)' : ' (منفردة)'}.`,
         () => undoLogs(logIds)
       );
 
@@ -117,11 +125,15 @@ export function QuickLogPanel({
     setSubmitting('full_day');
     setConfirmFullDay(false);
 
+    const fullDayTotal = isCongregation
+      ? FULL_DAY_CONGREGATION_POINTS
+      : FULL_DAY_POINTS;
+
     try {
       const res = await fetch('/api/prayers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'full_day' }),
+        body: JSON.stringify({ mode: 'full_day', isCongregation }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -131,8 +143,8 @@ export function QuickLogPanel({
 
       const logIds: string[] = data.logIds ?? [];
       toast.undoable(
-        `يوم كامل قضاء! +${FULL_DAY_POINTS} نقطة`,
-        'تم تسجيل قضاء الـ 5 صلوات الفائتة كاملة.',
+        `يوم كامل قضاء! +${formatPoints(fullDayTotal)} نقطة`,
+        `تم تسجيل قضاء الـ 5 صلوات الفائتة كاملة${isCongregation ? ' (جماعة)' : ''}.`,
         () => undoLogs(logIds)
       );
 
@@ -159,35 +171,73 @@ export function QuickLogPanel({
   };
 
   return (
-    <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm sm:rounded-3xl sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-lg font-extrabold text-[var(--text)]">
-              سجّل صلاة فائتة قضيتها
+            <h2 className="text-base font-extrabold text-[var(--text)] sm:text-lg">
+              سجّل صلاة فائتة
             </h2>
-            <span className="rounded-full bg-[var(--gold-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--gold)]">
-              قضاء فوائت فقط
+            <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--gold)] sm:px-2.5 sm:text-[11px]">
+              قضاء فوائت
             </span>
           </div>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
+          <p className="mt-1 hidden text-xs text-[var(--text-muted)] sm:block">
             اضغط على الصلاة اللي قضيتها دلوقتي (بضغطة واحدة) عشان تنضاف لنقاطك في جدول الأسبوع.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2">
-          <span className="text-xs text-[var(--text-muted)]">قضيت اليوم:</span>
-          <span className="text-sm font-extrabold text-[var(--primary)]">
-            {todayPrayers} صلاة ({formatPoints(todayPoints)} نقطة)
+        <div className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1.5 sm:rounded-2xl sm:px-3.5 sm:py-2">
+          <span className="text-[11px] text-[var(--text-muted)] sm:text-xs">
+            اليوم:
+          </span>
+          <span className="text-xs font-extrabold text-[var(--primary)] sm:text-sm">
+            {todayPrayers} صلاة ({formatPoints(todayPoints)} ن)
           </span>
         </div>
       </div>
 
+      {/* Compact Congregation / Individual Toggle */}
+      <div className="mt-3 flex items-center justify-between gap-2 sm:mt-4 sm:rounded-2xl sm:border sm:border-[var(--border)] sm:bg-[var(--surface-muted)]/55 sm:p-2">
+        <span className="hidden px-2 text-xs font-bold text-[var(--text-muted)] sm:inline">
+          طريقة أداء القضاء:
+        </span>
+        <div className="grid w-full grid-cols-2 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/60 p-1 sm:inline-flex sm:w-auto sm:bg-[var(--surface)]">
+          <button
+            type="button"
+            onClick={() => setIsCongregation(false)}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition',
+              !isCongregation
+                ? 'bg-[var(--primary)] text-white shadow-xs'
+                : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+            )}
+          >
+            <LuUser className="h-3.5 w-3.5 shrink-0" />
+            <span>منفردة</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsCongregation(true)}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition',
+              isCongregation
+                ? 'bg-[var(--gold)] text-white shadow-xs'
+                : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+            )}
+          >
+            <LuUsers className="h-3.5 w-3.5 shrink-0" />
+            <span>جماعة (+{CONGREGATION_BONUS} ن)</span>
+          </button>
+        </div>
+      </div>
+
       {/* 5 Prayer Quick Buttons */}
-      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-        {PRAYERS.map((prayer) => {
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:grid-cols-5 sm:gap-2.5">
+        {PRAYERS.map((prayer, idx) => {
           const Icon = PRAYER_ICONS[prayer.type];
           const isBusy = submitting === prayer.type;
+          const displayPoints = getPrayerPoints(prayer.type, isCongregation);
 
           return (
             <button
@@ -196,23 +246,24 @@ export function QuickLogPanel({
               disabled={Boolean(submitting)}
               onClick={() => handleLogSingle(prayer.type)}
               className={cn(
-                'group relative flex flex-col items-center justify-center rounded-2xl border bg-gradient-to-br p-3.5 text-center transition active:scale-[0.97] disabled:opacity-60',
+                'group relative flex flex-col items-center justify-center rounded-2xl border bg-gradient-to-br p-2.5 text-center transition active:scale-[0.97] disabled:opacity-60 sm:p-3.5',
+                idx === PRAYERS.length - 1 && 'col-span-2 sm:col-span-1',
                 prayer.accentClass,
                 'hover:shadow-md'
               )}
             >
-              <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--surface)]/80 shadow-xs transition group-hover:scale-105">
-                <Icon className="h-5 w-5" />
+              <div className="mb-1.5 flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--surface)]/80 shadow-xs transition group-hover:scale-105 sm:mb-2 sm:h-10 sm:w-10 sm:rounded-2xl">
+                <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
-              <span className="text-base font-extrabold text-[var(--text)]">
+              <span className="text-sm font-extrabold text-[var(--text)] sm:text-base">
                 {prayer.label}
               </span>
-              <span className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+              <span className="mt-0.5 hidden text-[11px] text-[var(--text-muted)] sm:block">
                 {prayer.shortDesc}
               </span>
-              <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-xs font-extrabold text-[var(--primary)] shadow-2xs">
+              <span className="mt-1.5 inline-flex items-center gap-0.5 rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--primary)] shadow-2xs sm:mt-2 sm:gap-1 sm:px-2.5 sm:text-xs">
                 <LuPlus className="h-3 w-3" />
-                {formatPoints(prayer.points)} نقطة
+                {formatPoints(displayPoints)} نقطة
               </span>
               {isBusy && (
                 <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-[var(--surface)]/65 text-xs font-bold text-[var(--primary)] backdrop-blur-[1px]">
@@ -233,7 +284,13 @@ export function QuickLogPanel({
           className="inline-flex items-center gap-2 rounded-2xl border border-[var(--primary)]/30 bg-[var(--primary-soft)] px-4 py-2.5 text-xs font-extrabold text-[var(--primary)] transition hover:bg-[var(--primary)] hover:text-white disabled:opacity-60"
         >
           <LuCalendarCheck2 className="h-4 w-4" />
-          <span>تسجيل قضاء يوم كامل (5 صلوات = {FULL_DAY_POINTS} نقطة)</span>
+          <span>
+            تسجيل قضاء يوم كامل (5 صلوات ={' '}
+            {isCongregation
+              ? `${FULL_DAY_CONGREGATION_POINTS} نقطة جماعة`
+              : `${FULL_DAY_POINTS} نقطة`}
+            )
+          </span>
         </button>
 
         <button
@@ -265,10 +322,16 @@ export function QuickLogPanel({
                     key={log.id}
                     className="flex items-center justify-between gap-2 py-2 text-xs"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-[var(--text)]">
                         قضاء {meta.label}
                       </span>
+                      {log.isCongregation && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--gold)]">
+                          <LuUsers className="h-3 w-3" />
+                          جماعة
+                        </span>
+                      )}
                       <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary)]">
                         +{formatPoints(log.points)}
                       </span>
@@ -300,8 +363,13 @@ export function QuickLogPanel({
               تأكيد قضاء يوم كامل
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
-              سيتم تسجيل قضاء يوم كامل (فجر + ظهر + عصر + مغرب + عشاء) وإضافة{' '}
-              <strong className="text-[var(--primary)]">{FULL_DAY_POINTS} نقطة</strong>{' '}
+              سيتم تسجيل قضاء يوم كامل (فجر + ظهر + عصر + مغرب + عشاء){' '}
+              {isCongregation ? 'في جماعة ' : ''}
+              وإضافة{' '}
+              <strong className="text-[var(--primary)]">
+                {isCongregation ? FULL_DAY_CONGREGATION_POINTS : FULL_DAY_POINTS}{' '}
+                نقطة
+              </strong>{' '}
               إلى رصيدك.
             </p>
             <div className="mt-5 flex items-center justify-end gap-2">

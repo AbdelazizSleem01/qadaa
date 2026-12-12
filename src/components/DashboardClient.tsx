@@ -37,7 +37,7 @@ interface LeaderboardPayload {
   timeRemaining: { label: string };
   groupName: string;
   currentPrizeNote: string;
-  totalGroupPrayers: number;
+  totalGroupPrayers: number | null;
   standings: LeaderboardMember[];
 }
 
@@ -161,8 +161,6 @@ export function DashboardClient({ userId, userName }: DashboardClientProps) {
     loadLeaderboard(nextScope);
   };
 
-  const myStanding = leaderboard.standings.find((s) => s.userId === userId);
-
   return (
     <div className="space-y-5">
       {/* Welcome & KPI Strip */}
@@ -199,13 +197,13 @@ export function DashboardClient({ userId, userName }: DashboardClientProps) {
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3">
             <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
               <LuAward className="h-4 w-4 text-[var(--gold)]" />
-              <span>ترتيبك اللايف</span>
+              <span>نتيجة الأسبوع</span>
             </div>
             {loading ? (
-              <span className="mt-2 block h-6 w-12 animate-pulse rounded-lg bg-[var(--border)]/70" />
+              <span className="mt-2 block h-6 w-20 animate-pulse rounded-lg bg-[var(--border)]/70" />
             ) : (
-              <p className="mt-1 text-xl font-extrabold text-[var(--text)]">
-                {myStanding ? `#${myStanding.rank}` : '—'}
+              <p className="mt-1.5 text-sm font-extrabold text-[var(--text)]">
+                تظهر الجمعة 12 ص
               </p>
             )}
           </div>
@@ -286,7 +284,6 @@ export function DashboardClient({ userId, userName }: DashboardClientProps) {
           weekRange={leaderboard.weekRange}
           timeRemainingLabel={leaderboard.timeRemaining?.label || '...'}
           currentPrizeNote={leaderboard.currentPrizeNote}
-          totalGroupPrayers={leaderboard.totalGroupPrayers}
           refreshing={refreshing}
           onRefresh={() => loadLeaderboard(scope)}
         />

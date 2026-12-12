@@ -7,6 +7,7 @@ import { signOut, useSession } from 'next-auth/react';
 import {
   LuAward,
   LuBell,
+  LuBookOpen,
   LuCheckCheck,
   LuDownload,
   LuFlame,
@@ -149,6 +150,7 @@ export function AppShell({
 
   const navItems = [
     { href: '/', label: 'الرئيسية', icon: LuHouse },
+    { href: '/community', label: 'المجتمع', icon: LuBookOpen },
     { href: '/champions', label: 'الأبطال', icon: LuTrophy },
     { href: '/profile', label: 'ملفي', icon: LuUser },
     ...(isAdmin

@@ -12,6 +12,17 @@ import { formatPoints, PRAYERS, type PrayerBreakdown } from '@/lib/prayers';
 import { cn } from '@/lib/utils';
 import { readClientCache, writeClientCache } from '@/lib/clientCache';
 
+interface MonthArchiveEntry {
+  id: string;
+  monthKey: string;
+  monthLabel: string;
+  title: string;
+  winnerName: string;
+  winnerImage?: string;
+  winnerPrayersCount: number;
+  winnerPoints: number;
+}
+
 interface HallEntry {
   userId: string;
   name: string;
@@ -38,6 +49,9 @@ interface ArchiveEntry {
 }
 
 export function ChampionsClient() {
+  const [currentMonthHolder, setCurrentMonthHolder] =
+    useState<MonthArchiveEntry | null>(null);
+  const [monthArchives, setMonthArchives] = useState<MonthArchiveEntry[]>([]);
   const [hallOfFame, setHallOfFame] = useState<HallEntry[]>([]);
   const [archives, setArchives] = useState<ArchiveEntry[]>([]);
   const [expandedWeek, setExpandedWeek] = useState<string | null>(null);
@@ -45,11 +59,15 @@ export function ChampionsClient() {
 
   useEffect(() => {
     const cached = readClientCache<{
+      currentMonthHolder?: MonthArchiveEntry | null;
+      monthArchives?: MonthArchiveEntry[];
       hallOfFame: HallEntry[];
       archives: ArchiveEntry[];
     }>('champions:summary', 10 * 60 * 1000);
 
     if (cached) {
+      setCurrentMonthHolder(cached.currentMonthHolder ?? null);
+      setMonthArchives(cached.monthArchives ?? []);
       setHallOfFame(cached.hallOfFame ?? []);
       setArchives(cached.archives ?? []);
       if (cached.archives?.[0]?.id) {
@@ -61,6 +79,8 @@ export function ChampionsClient() {
     fetch('/api/champions', { cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
+        setCurrentMonthHolder(data.currentMonthHolder ?? null);
+        setMonthArchives(data.monthArchives ?? []);
         setHallOfFame(data.hallOfFame ?? []);
         setArchives(data.archives ?? []);
         if (data.archives?.[0]?.id) {
@@ -73,6 +93,50 @@ export function ChampionsClient() {
 
   return (
     <div className="space-y-6">
+      {/* Monthly Title Holder (لقب الفترة - بطل الشهر) */}
+      <section className="rounded-3xl border border-[var(--gold)]/40 bg-gradient-to-l from-[var(--gold-soft)] via-[var(--surface)] to-[var(--primary-soft)] p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--gold)] text-white shadow-sm">
+              <LuCrown className="h-6 w-6" />
+            </span>
+            <div>
+              <span className="rounded-full bg-[var(--gold-soft)] px-2.5 py-0.5 text-[10px] font-extrabold text-[var(--gold)]">
+                لقب الفترة الشهري
+              </span>
+              <h2 className="mt-1 text-lg font-extrabold text-[var(--text)]">
+                {currentMonthHolder
+                  ? `${currentMonthHolder.title}: ${currentMonthHolder.winnerName}`
+                  : 'بطل الشهر — يُحسم بنهاية الشهر'}
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                {currentMonthHolder
+                  ? `صاحب اللقب عن شهر ${currentMonthHolder.monthLabel} — قضى ${currentMonthHolder.winnerPrayersCount} صلاة (${formatPoints(currentMonthHolder.winnerPoints)} نقطة)`
+                  : 'يُمنح اللقب تلقائياً في نهاية كل شهر ميلادي لأكثر عضو قضى صلوات فائتة خلال الشهر.'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {monthArchives.length > 1 && (
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border)] pt-3">
+            {monthArchives.slice(1, 7).map((m) => (
+              <span
+                key={m.id}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-bold text-[var(--text)]"
+              >
+                <LuCrown className="h-3.5 w-3.5 text-[var(--gold)]" />
+                <span>{m.monthLabel}:</span>
+                <span className="text-[var(--primary)]">{m.winnerName}</span>
+                <span className="text-[var(--text-muted)]">
+                  ({m.winnerPrayersCount} صلاة)
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Hall of Fame */}
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
         <div className="flex items-center gap-2.5">

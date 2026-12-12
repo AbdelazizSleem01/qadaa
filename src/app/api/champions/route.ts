@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/session';
-import { autoArchivePastWeeks } from '@/lib/leaderboard';
+import {
+  autoArchivePastMonths,
+  autoArchivePastWeeks,
+} from '@/lib/leaderboard';
 import { WeekArchive } from '@/models/WeekArchive';
-import { getWeekRangeArabic } from '@/lib/week';
+import { MonthArchive } from '@/models/MonthArchive';
+import { getMonthArabicLabel, getWeekRangeArabic } from '@/lib/week';
 import { roundPoints } from '@/lib/prayers';
 import { getServerCache, setServerCache } from '@/lib/serverCache';
 
@@ -20,12 +24,12 @@ export async function GET() {
       return NextResponse.json(cached);
     }
 
-    await autoArchivePastWeeks();
+    await Promise.all([autoArchivePastWeeks(), autoArchivePastMonths()]);
 
-    const archives = await WeekArchive.find()
-      .sort({ weekKey: -1 })
-      .limit(52)
-      .lean();
+    const [archives, monthArchives] = await Promise.all([
+      WeekArchive.find().sort({ weekKey: -1 }).limit(52).lean(),
+      MonthArchive.find().sort({ monthKey: -1 }).limit(24).lean(),
+    ]);
 
     const winsMap = new Map<
       string,
@@ -56,7 +60,20 @@ export async function GET() {
       return b.totalWinnerPoints - a.totalWinnerPoints;
     });
 
+    const mappedMonthArchives = monthArchives.map((m) => ({
+      id: m._id.toString(),
+      monthKey: m.monthKey,
+      monthLabel: getMonthArabicLabel(m.monthKey),
+      title: m.title || 'بطل الشهر',
+      winnerName: m.winnerName,
+      winnerImage: m.winnerImage,
+      winnerPrayersCount: m.winnerPrayersCount,
+      winnerPoints: roundPoints(m.winnerPoints),
+    }));
+
     const payload = {
+      currentMonthHolder: mappedMonthArchives[0] ?? null,
+      monthArchives: mappedMonthArchives,
       hallOfFame,
       archives: archives.map((a) => ({
         id: a._id.toString(),

@@ -4,9 +4,8 @@ import { requireAuth } from '@/lib/session';
 import { PrayerLog } from '@/models/PrayerLog';
 import { Notification } from '@/models/Notification';
 import {
-  FULL_DAY_POINTS,
+  getPrayerPoints,
   isValidPrayerType,
-  PRAYER_MAP,
   PRAYER_TYPES,
   roundPoints,
   type PrayerType,
@@ -16,7 +15,6 @@ import {
   getCairoDayKey,
   getCurrentWeekKey,
 } from '@/lib/week';
-import { buildLeaderboard } from '@/lib/leaderboard';
 import { sendPushToUsers } from '@/lib/push';
 import { invalidateServerCachePrefix } from '@/lib/serverCache';
 
@@ -98,6 +96,7 @@ export async function GET() {
         id: l._id.toString(),
         prayerType: l.prayerType,
         points: l.points,
+        isCongregation: Boolean(l.isCongregation),
         dayKey: l.dayKey,
         weekKey: l.weekKey,
         createdAt: l.createdAt,
@@ -132,6 +131,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const mode = body?.mode === 'full_day' ? 'full_day' : 'single';
     const prayerType = body?.prayerType;
+    const isCongregation = Boolean(body?.isCongregation);
 
     if (mode === 'single' && !isValidPrayerType(prayerType)) {
       return NextResponse.json(
@@ -144,9 +144,6 @@ export async function POST(req: Request) {
     const weekKey = getCurrentWeekKey(now);
     const dayKey = getCairoDayKey(now);
 
-    const beforeStandings = await buildLeaderboard('week', weekKey);
-    const myBefore = beforeStandings.find((s) => s.userId === user._id.toString());
-    const myBeforePoints = myBefore?.points ?? 0;
     const beforeAllCount = await PrayerLog.countDocuments({ userId: user._id });
 
     const typesToInsert: PrayerType[] =
@@ -155,51 +152,16 @@ export async function POST(req: Request) {
     const docs = typesToInsert.map((pt) => ({
       userId: user._id,
       prayerType: pt,
-      points: PRAYER_MAP[pt].points,
+      points: getPrayerPoints(pt, isCongregation),
+      isCongregation,
       weekKey,
       dayKey,
     }));
 
     const inserted = await PrayerLog.insertMany(docs);
     invalidateServerCachePrefix('leaderboard:');
-    const addedPoints =
-      mode === 'full_day'
-        ? FULL_DAY_POINTS
-        : PRAYER_MAP[prayerType as PrayerType].points;
-    const myAfterPoints = roundPoints(myBeforePoints + addedPoints);
+    const addedPoints = roundPoints(docs.reduce((sum, d) => sum + d.points, 0));
     const afterAllCount = beforeAllCount + inserted.length;
-
-    // Notify friends overtaken by this log
-    const overtaken = beforeStandings.filter(
-      (s) =>
-        s.userId !== user._id.toString() &&
-        s.points > 0 &&
-        myBeforePoints <= s.points &&
-        myAfterPoints > s.points
-    );
-
-    if (overtaken.length > 0) {
-      const topOvertaken = overtaken.slice(0, 3);
-      const overtakeBody = `سبقك ${user.name} في ترتيب هذا الأسبوع وأصبح رصيده ${myAfterPoints} نقطة — شد حيلك!`;
-
-      await Notification.insertMany(
-        topOvertaken.map((friend) => ({
-          userId: friend.userId,
-          type: 'overtake' as const,
-          title: 'تغيّر في الترتيب الأسبوعي!',
-          message: overtakeBody,
-        }))
-      );
-
-      await sendPushToUsers(
-        topOvertaken.map((friend) => friend.userId),
-        {
-          title: 'تغيّر في الترتيب الأسبوعي!',
-          body: overtakeBody,
-          url: '/',
-        }
-      );
-    }
 
     // Check personal milestone
     const crossedMilestone = MILESTONES.find(

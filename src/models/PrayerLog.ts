@@ -6,6 +6,7 @@ export interface IPrayerLog extends Document {
   userId: mongoose.Types.ObjectId;
   prayerType: PrayerType;
   points: number;
+  isCongregation: boolean;
   weekKey: string;
   dayKey: string;
   createdAt: Date;
@@ -28,6 +29,10 @@ const PrayerLogSchema = new Schema<IPrayerLog>(
     points: {
       type: Number,
       required: true,
+    },
+    isCongregation: {
+      type: Boolean,
+      default: false,
     },
     weekKey: {
       type: String,

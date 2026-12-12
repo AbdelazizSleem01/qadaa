@@ -63,6 +63,17 @@ export const PRAYER_MAP: Record<PrayerType, PrayerMeta> = PRAYERS.reduce(
 export const PRAYER_TYPES: PrayerType[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 
 export const FULL_DAY_POINTS = 8.5;
+export const CONGREGATION_BONUS = 0.5;
+export const FULL_DAY_CONGREGATION_POINTS = 11;
+
+export function getPrayerPoints(
+  prayerType: PrayerType,
+  isCongregation = false
+): number {
+  return roundPoints(
+    PRAYER_MAP[prayerType].points + (isCongregation ? CONGREGATION_BONUS : 0)
+  );
+}
 
 export function isValidPrayerType(value: unknown): value is PrayerType {
   return typeof value === 'string' && PRAYER_TYPES.includes(value as PrayerType);
